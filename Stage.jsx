@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import Controls from "./Controls.jsx";
 
 /* Modo escenario: letra cinética en 3D o tarjeta de reproductor */
 // [color 1, color 2, fondo, texto, resalte]
@@ -78,7 +79,7 @@ function Kinetic({ style, words, word, ink, hi }) {
   );
 }
 
-function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, onPrev, onToggle, onNext, hi }) {
+function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, onPrev, onToggle, onNext, hi, controls }) {
   const bar = useRef(), time = useRef(), active = useRef();
   useEffect(() => {
     let id;
@@ -92,7 +93,6 @@ function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, o
     return () => cancelAnimationFrame(id);
   }, [mediaRef]);
   useEffect(() => { active.current?.scrollIntoView({ behavior:"smooth", block:"center" }); }, [line]);
-  const btn = { background:"none", border:"none", color:"#fff", fontSize:"3.6vmin", cursor:"pointer" };
   return (
     <div onDoubleClick={e => e.stopPropagation()} style={{ position:"absolute", inset:"12vh 10vw", display:"flex", gap:"4vw", padding:"5vmin", borderRadius:28, background:"rgba(0,0,0,.28)", border:"1px solid rgba(255,255,255,.18)", backdropFilter:"blur(30px)", boxShadow:"0 40px 90px rgba(0,0,0,.5)", color:"#fff", animation:"stCard .7s cubic-bezier(.2,1.3,.4,1) both" }}>
       <div style={{ width:"32%", display:"flex", flexDirection:"column", justifyContent:"center" }}>
@@ -102,11 +102,7 @@ function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, o
         <div style={{ fontSize:"2.2vmin", opacity:0.6 }}>{artist}</div>
         <div style={{ height:5, borderRadius:9, background:"rgba(255,255,255,.2)", marginTop:"2vmin" }}><div ref={bar} style={{ height:"100%", borderRadius:9, background:hi }} /></div>
         <div ref={time} style={{ fontSize:"1.8vmin", opacity:0.6, marginTop:6 }} />
-        <div style={{ display:"flex", justifyContent:"center", gap:"3vmin", marginTop:"1vmin" }}>
-          <button style={btn} onClick={onPrev}>⏮</button>
-          <button style={btn} onClick={onToggle}>{playing ? "⏸" : "▶"}</button>
-          <button style={btn} onClick={onNext}>⏭</button>
-        </div>
+        {controls && <div style={{ marginTop:"2vmin" }}><Controls {...{ playing, onPrev, onToggle, onNext }} size={44} /></div>}
       </div>
       <div style={{ flex:1, overflow:"hidden", maskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", WebkitMaskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", padding:"25vh 0" }}>
         {!lines.length && <div style={{ opacity:0.5, fontSize:"3vmin" }}>{loading ? "Buscando letra..." : "No se encontró letra"}</div>}
@@ -178,7 +174,7 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
         <div key={i} style={{ position:"absolute", width:"70vmax", height:"60vmax", left:["-15%","45%","15%"][i], top:["-20%","30%","45%"][i], borderRadius:"42% 58% 63% 37%", background:c, opacity:0.7, filter:"blur(70px)", transition:"background 1.2s", animation:`stDrift ${14 + i * 6}s linear infinite ${i === 1 ? "reverse" : ""}`, animationPlayState:run }} />
       ))}
       {view === "card" ? (
-        <Card {...{ lines, title, artist, cover, loading, playing, mediaRef, onPrev, onToggle, onNext, hi }} line={pos.line} />
+        <Card {...{ lines, title, artist, cover, loading, playing, mediaRef, onPrev, onToggle, onNext, hi }} line={pos.line} controls={!wallpaper} />
       ) : words.length ? (
         <Kinetic key={pos.line} {...{ style, words, ink, hi }} word={pos.word} />
       ) : (
