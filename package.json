@@ -46,6 +46,7 @@
   "metadata.js",
   "wallpaper.js",
   "taskbar.js",
+  "cover.js",
   "icon.ico"
 ],
 "extraResources": [

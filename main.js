@@ -4,6 +4,7 @@ const fs = require("fs");
 const { readMetadata } = require("./metadata");
 const wallpaper = require("./wallpaper");
 const taskbar = require("./taskbar");
+const { findCover } = require("./cover");
 
 // Sin esto, Windows puede dejar de pintar ventanas que cree tapadas (el fondo)
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
@@ -158,3 +159,5 @@ ipcMain.on("playing", (_, value) => {
   for (const w of [mainWin, taskbar.getMini()]) if (w) taskbar.setButtons(w, playing, command);
 });
 ipcMain.handle("toggle-mini", () => toMini());
+
+ipcMain.handle("find-cover", (_, name) => findCover(name));

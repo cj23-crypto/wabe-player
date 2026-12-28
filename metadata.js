@@ -132,6 +132,18 @@ function folderCover(file) {
   return null;
 }
 
+// "Canción.jpg" junto a "Canción.mp4"
+function ownCover(file) {
+  const base = file.slice(0, file.length - path.extname(file).length);
+  for (const ext of [".jpg", ".jpeg", ".png"]) {
+    try {
+      if (fs.statSync(base + ext).size <= MAX)
+        return picture(ext === ".png" ? "image/png" : "image/jpeg", fs.readFileSync(base + ext));
+    } catch {}
+  }
+  return null;
+}
+
 function readMetadata(file) {
   let out = {}, fd;
   try {
@@ -142,7 +154,7 @@ function readMetadata(file) {
     else if (head.toString("latin1", 4, 8) === "ftyp") out = mp4(fd, fs.fstatSync(fd).size);
   } catch { /* etiquetas dañadas: se usa el nombre del archivo */ }
   finally { if (fd !== undefined) fs.closeSync(fd); }
-  if (!out.cover) out.cover = folderCover(file);
+  out.cover = ownCover(file) || out.cover || folderCover(file);
   return out;
 }
 

@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   sendPlaying:    (p) => ipcRenderer.send("playing", p),
   playerCommand:  (c) => ipcRenderer.send("player-command", c),
   onWallpaperClosed: (fn) => on("wallpaper-closed", fn),
+  findCover:         (name) => ipcRenderer.invoke("find-cover", name),
   onAppEnter:        (fn) => on("app-enter", fn),
   onMiniVisible:     (fn) => on("mini-visible", fn),
   onPlayerCommand:   (fn) => on("player-command", fn),
