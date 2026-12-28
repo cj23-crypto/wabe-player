@@ -309,6 +309,7 @@ export default function App() {
   const [view, setView]           = useState(() => localStorage.getItem("wave_view") || "anim");
   const [syncing, setSyncing]     = useState(false);
   const [resync, setResync]       = useState(0);
+  const [mini, setMini]           = useState(false);
   const filtersRef  = useRef();
   const eqRef       = useRef(eq);
   const historyRef  = useRef([]);   // canciones ya sonadas (modo aleatorio)
@@ -575,6 +576,21 @@ export default function App() {
     nudge(-offset); // los tiempos propios no necesitan ajuste
   };
 
+  // ─── Mini reproductor y barra de tareas ───
+  useEffect(() => window.electronAPI?.onMiniVisible?.(setMini), []);
+  useEffect(() => window.electronAPI?.onPlayerCommand?.(({ type, value }) => {
+    const a = actionsRef.current;
+    if (type === "prev") a.prev();
+    else if (type === "next") a.next();
+    else if (type === "toggle") a.togglePlay();
+    else if (type === "seek") a.seekTo(value);
+  }), []);
+  useEffect(() => { window.electronAPI?.sendPlaying?.(playing); }, [playing]);
+  actionsRef.current.seekTo = (ratio) => {
+    const el = mediaRef.current;
+    if (el && isFinite(el.duration)) el.currentTime = ratio * el.duration;
+  };
+
   // ─── Modo escritorio ───
   const toggleDesktop = async () => {
     if (desktop) { setDesktop(false); return window.electronAPI.stopWallpaper(); }
@@ -584,9 +600,9 @@ export default function App() {
   };
   useEffect(() => window.electronAPI?.onWallpaperClosed?.(() => setDesktop(false)), []);
   useEffect(() => {
-    if (!desktop) return;
+    if (!desktop && !mini) return;
     const el = () => mediaRef.current;
-    const push = (extra) => window.electronAPI.sendWallpaper({
+    const push = (extra) => window.electronAPI.sendState({
       time: el().currentTime, duration: el().duration || 0, at: Date.now(), playing: !el().paused, ...extra });
     const full = () => push({ lines: lyrics, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced, view, theme: themeKey });
     full();
@@ -594,7 +610,7 @@ export default function App() {
     let n = 0;
     const id = setInterval(() => (++n % 8 ? push() : full()), 250);
     return () => clearInterval(id);
-  }, [desktop, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo, view, themeKey]);
+  }, [desktop, mini, playing, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo, view, themeKey]);
 
   // Atajos de teclado
   useEffect(() => {
@@ -863,6 +879,7 @@ export default function App() {
               <button className="ctrl-btn" title={{off:"Repetir: no",all:"Repetir lista",one:"Repetir canción"}[repeat]} onClick={()=>setRepeat(r=>r==="off"?"all":r==="all"?"one":"off")} style={repeat!=="off"?{color:accent}:undefined}>↻{repeat==="one"?"1":""}</button>
             </div>
             <div style={{ flex:1, display:"flex", justifyContent:"flex-end" }}>
+              {isElectron && <button className="btn-ghost" title="Mini reproductor" onClick={()=>window.electronAPI.toggleMini()} style={{ marginRight:6 }}>▣ Mini</button>}
               {isElectron && <button className="btn-ghost" title="Mostrar en el escritorio" onClick={toggleDesktop} style={{ marginRight:6, ...(desktop?{color:accent,borderColor:accent}:{}) }}>🖥 Escritorio</button>}
               <button className="btn-ghost" title="Modo escenario (F)" onClick={()=>setStage(true)} style={{ marginRight:6 }}>✦ Escena</button>
               <button className="btn-ghost" onClick={()=>setEqOpen(o=>!o)} style={eqOpen?{color:accent,borderColor:accent}:undefined}>EQ</button>

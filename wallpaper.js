@@ -51,16 +51,29 @@ $path = New-Object System.Text.StringBuilder 520
 if ($path.Length -gt 0) { [W]::SystemParametersInfo(20, 0, $path, 0) | Out-Null }
 `;
 
-const run = (script) => new Promise((resolve, reject) => {
+const exec = (script) => new Promise((resolve, reject) => {
   execFile("powershell.exe",
     ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
     { windowsHide: true, timeout: 30000 },
     (err, _out, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve()));
 });
 
-let win = null;
+let queue = Promise.resolve();
+const run = (script) => {
+  const result = queue.then(() => exec(script));
+  queue = result.catch(() => {});
+  return result;
+};
 
-async function start(load, preload, onClosed) {
+let win = null;
+let starting = null;
+
+function start(load, preload, onClosed) {
+  // Si se pulsa dos veces mientras abre, se espera al mismo intento
+  starting ||= open(load, preload, onClosed).finally(() => { starting = null; });
+  return starting;
+}
+async function open(load, preload, onClosed) {
   if (process.platform !== "win32") throw new Error("El modo escritorio solo funciona en Windows");
   if (win) return;
   const { bounds } = screen.getPrimaryDisplay();
@@ -70,7 +83,7 @@ async function start(load, preload, onClosed) {
     webPreferences: { preload, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win = w;
-  w.on("closed", () => { win = null; onClosed(); run(restoreScript).catch(() => {}); });
+  w.on("closed", () => { if (win === w) win = null; onClosed(); run(restoreScript).catch(() => {}); });
   try {
     await load(w);
     const h = w.getNativeWindowHandle();
@@ -82,6 +95,6 @@ async function start(load, preload, onClosed) {
   }
 }
 const stop = () => win?.destroy();
-const send = (state) => win?.webContents.send("wallpaper-state", state);
+const send = (state) => win?.webContents.send("player-state", state);
 
 module.exports = { start, stop, send };

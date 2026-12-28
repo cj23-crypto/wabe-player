@@ -3,6 +3,10 @@ const path = require("path");
 const fs = require("fs");
 const { readMetadata } = require("./metadata");
 const wallpaper = require("./wallpaper");
+const taskbar = require("./taskbar");
+
+// Sin esto, Windows puede dejar de pintar ventanas que cree tapadas (el fondo)
+app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 
 const AUDIO_EXTS = [".mp3",".mp4",".wav",".flac",".ogg",".aac",".m4a",".webm",".mkv",".avi",".opus"];
 
@@ -22,6 +26,9 @@ function getFilesFromFolder(folder, depth = 0) {
 }
 
 let mainWin = null;
+const command = (type, value) => mainWin?.webContents.send("player-command", { type, value });
+const openMini = () => taskbar.toggleMini(w => loadPage(w, "mini"), path.join(__dirname, "preload.js"),
+  (visible) => mainWin?.webContents.send("mini-visible", visible));
 // En desarrollo se usa el servidor de Vite; instalado, los archivos compilados
 const loadPage = (win, hash = "") => app.isPackaged
   ? win.loadFile(path.join(process.resourcesPath, "dist", "index.html"), { hash })
@@ -45,7 +52,9 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   loadPage(win);
   mainWin = win;
-  win.on("closed", () => { mainWin = null; wallpaper.stop(); });
+  win.on("closed", () => { mainWin = null; wallpaper.stop(); taskbar.destroy(); });
+  win.once("show", () => taskbar.setButtons(win, false, command));
+  taskbar.createTray(path.join(__dirname, "icon.ico"), openMini);
   win.once("ready-to-show", () => win.show());
 }
 
@@ -88,4 +97,7 @@ ipcMain.handle("wallpaper-start", async () => {
   } catch (e) { return { ok: false, error: String(e.message).slice(0, 400) }; }
 });
 ipcMain.handle("wallpaper-stop", () => wallpaper.stop());
-ipcMain.on("wallpaper-state", (_, state) => wallpaper.send(state));
+ipcMain.on("player-state", (_, state) => { wallpaper.send(state); taskbar.send(state); });
+ipcMain.on("player-command", (_, c) => command(c.type, c.value));
+ipcMain.on("playing", (_, playing) => { if (mainWin) taskbar.setButtons(mainWin, playing, command); });
+ipcMain.handle("toggle-mini", () => openMini());
