@@ -9,11 +9,12 @@ const PLANETS = [["-9vmin","-12vmin",null,null,34], [null,null,"-10vmin","-14vmi
 
 export default function Space({ words, word, title, playing, analyserRef }) {
   const root = useRef();
+  const noise = useRef(), warp = useRef(), shake = useRef();
   const stars = useMemo(() => Array.from({ length:70 }, (_, i) => ({
     left:(i * 137.5) % 100, top:(i * 61.8 + (i % 7) * 13) % 100, size:i % 9 === 0 ? 9 : 2 + (i % 3), delay:(i % 11) * 0.3 })), []);
 
   useEffect(() => {
-    let id, level = 0;
+    let id, level = 0, frame = -1;
     const tick = (now) => {
       const analyser = analyserRef?.current;
       let hit = 0;
@@ -25,6 +26,15 @@ export default function Space({ words, word, title, playing, analyserRef }) {
       } else if (playing) hit = Math.max(0, Math.sin(now / 80)) ** 8; // escritorio: pulso fijo
       level = Math.max(hit, level * 0.88);
       root.current?.style.setProperty("--beat", level.toFixed(3));
+      // Temblor de dibujo animado: cambia 12 veces por segundo, más fuerte en cada golpe
+      const next = Math.floor(now / 83);
+      if (playing && next !== frame && shake.current) {
+        frame = next;
+        noise.current.setAttribute("seed", frame % 5);
+        warp.current.setAttribute("scale", (6 + level * 12).toFixed(1));
+        const r = () => Math.random() - 0.5, force = 0.5 + level * 2.5;
+        shake.current.style.transform = `translate(${r() * force}vmin, ${r() * force}vmin) rotate(${r() * force}deg)`;
+      }
       id = requestAnimationFrame(tick);
     };
     id = requestAnimationFrame(tick);
@@ -43,6 +53,12 @@ export default function Space({ words, word, title, playing, analyserRef }) {
         @keyframes spSpin{to{rotate:360deg}}
         @keyframes spWord{from{transform:translateY(1em) scale(.6);opacity:0}to{transform:none;opacity:1}}
       `}</style>
+      <svg width="0" height="0" style={{ position:"absolute" }}>
+        <filter id="spBoil" x="-10%" y="-10%" width="120%" height="120%">
+          <feTurbulence ref={noise} type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="1" />
+          <feDisplacementMap ref={warp} in="SourceGraphic" scale="6" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </svg>
       {stars.map((s, i) => (
         <div key={i} style={{ position:"absolute", left:`${s.left}%`, top:`${s.top}%`, width:s.size, height:s.size, background:"#e9c8ff", borderRadius:s.size > 6 ? 0 : "50%", clipPath:s.size > 6 ? "polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%)" : "none", ...move(`spTwinkle ${2 + (i % 4)}s ease-in-out ${s.delay}s infinite`) }} />
       ))}
@@ -54,12 +70,14 @@ export default function Space({ words, word, title, playing, analyserRef }) {
       </svg>
       <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center" }}>
         <div style={{ transform:"scale(calc(1 + var(--beat) * .07))" }}>
-          <img src={astronaut} alt="" style={{ display:"block", height:"66vmin", filter:"drop-shadow(0 0 3vmin #7c3aed)", ...move("spFloat 6s ease-in-out infinite") }} />
+          <div ref={shake}>
+          <img src={astronaut} alt="" style={{ display:"block", height:"66vmin", filter:"url(#spBoil) drop-shadow(0 0 3vmin #7c3aed)", ...move("spFloat 6s ease-in-out infinite") }} />
+          </div>
         </div>
       </div>
       {ARROWS.map(([color, angle, left, top], i) => (
         <div key={color} style={{ position:"absolute", left, top, width:"17vmin", height:"17vmin", transform:"scale(calc(1 + var(--beat) * .35))", filter:`drop-shadow(0 0 calc(1vmin + var(--beat) * 4vmin) ${color})` }}>
-          <div style={move(`spBob ${3 + i * 0.6}s ease-in-out infinite`)}>
+          <div style={{ ...move(`spBob ${3 + i * 0.6}s ease-in-out infinite`), filter:"url(#spBoil)" }}>
             <svg viewBox="-8 -8 116 116" style={{ display:"block", transform:`rotate(${angle}deg)` }}>
               <path d={ARROW} fill={color} stroke={color} strokeWidth="14" strokeLinejoin="round" />
               <path d={ARROW} fill="none" stroke="#14062b" strokeWidth="5" strokeLinejoin="round" />
@@ -68,7 +86,7 @@ export default function Space({ words, word, title, playing, analyserRef }) {
         </div>
       ))}
       {NOTES.map(([x, y, size], i) => (
-        <div key={i} style={{ position:"absolute", left:`${x}%`, top:`${y}%`, fontSize:`${size + 2}vmin`, color:"#fff", textShadow:"0 0 2vmin #c46bff", translate:"0 calc(var(--beat) * -3vmin)", ...move(`spBob ${2.5 + (i % 3)}s ease-in-out ${i * -0.4}s infinite`) }}>{i % 2 ? "♪" : "♫"}</div>
+        <div key={i} style={{ position:"absolute", left:`${x}%`, top:`${y}%`, fontSize:`${size + 2}vmin`, color:"#fff", textShadow:"0 0 2vmin #c46bff", filter:"url(#spBoil)", translate:"0 calc(var(--beat) * -3vmin)", ...move(`spBob ${2.5 + (i % 3)}s ease-in-out ${i * -0.4}s infinite`) }}>{i % 2 ? "♪" : "♫"}</div>
       ))}
       <div style={{ position:"absolute", left:"5%", right:"5%", bottom:"8vh", display:"flex", flexWrap:"wrap", justifyContent:"center", gap:"0 .3em", fontWeight:800, fontSize:"5.5vmin", color:"#fff", textShadow:"0 0 1vmin #000, 0 0 3vmin #000" }}>
         {words.length ? words.map((w, i) => (
