@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Controls from "./Controls.jsx";
 
 /* Modo escenario: letra cinética en 3D o tarjeta de reproductor */
@@ -14,22 +14,35 @@ const STYLES = ["foco", "torre", "bloque", "orbita"];
 const SYMBOLS = [[/star|estrella/i, "★"], [/love|amor|heart|coraz/i, "♥"], [/fire|fuego/i, "✹"], [/night|noche|moon|luna/i, "☾"], [/sun|sol\b/i, "☀"]];
 const fmt = (t) => `${Math.floor((t || 0) / 60)}:${String(Math.floor((t || 0) % 60)).padStart(2, "0")}`;
 
+// Sílabas aproximadas de cada palabra (la última suele alargarse al cantar)
+const syllables = (text) => text.split(/\s+/).map(w =>
+  Math.max(1, (w.match(/[aeiouyáéíóúü]+/gi) || []).length));
+
+// Ritmo de la canción: segundos por sílaba habituales entre una línea y otra
+function songPace(lines) {
+  const rates = lines.slice(0, -1)
+    .map((l, i) => (lines[i + 1].time - l.time) / syllables(l.text).reduce((a, b) => a + b, 1))
+    .filter(r => r > 0).sort((a, b) => a - b);
+  return rates.length ? Math.min(0.9, Math.max(0.18, rates[Math.floor(rates.length / 2)])) : 0.4;
+}
+
 // Inicio de cada palabra. Con marcas propias o <mm:ss.xx> es exacto; si no, se
-// reparte según las sílabas y el tiempo disponible hasta la siguiente línea.
-function wordStarts(line, nextTime, synced) {
+// reparte según las sílabas, el ritmo de la canción y el hueco hasta la siguiente línea.
+function wordStarts(line, nextTime, pace) {
   if (line.words) return line.words;
-  const weights = line.text.split(/\s+/).map(w =>
-    Math.max(1, (w.match(/[aeiouyáéíóúü]+/gi) || []).length));
+  const weights = syllables(line.text);
+  weights[weights.length - 1] += 1;
   const total = weights.reduce((a, b) => a + b, 0);
-  const gap = (nextTime ?? line.time + total * 0.35 + 1) - line.time;
-  const span = synced ? Math.min(gap * 0.92, total * 0.38 + 0.3) : gap * 0.9;
+  const gap = (nextTime ?? line.time + total * pace) - line.time;
+  // el tope evita estirar la línea cuando después viene un solo instrumental
+  const span = Math.min(gap * 0.96, total * pace * 1.25);
   let acc = 0;
   return weights.map(w => { const at = line.time + (acc / total) * span; acc += w; return at; });
 }
 
 // Letras que entran una por una
 const Letters = ({ text, anim = "stDrop" }) => [...text].map((ch, i) => (
-  <span key={i} style={{ display:"inline-block", whiteSpace:"pre", animation:`${anim} .45s cubic-bezier(.2,1.6,.4,1) ${i * 0.025}s both` }}>{ch}</span>
+  <span key={i} style={{ display:"inline-block", whiteSpace:"pre", animation:`${anim} .22s cubic-bezier(.2,1.6,.4,1) ${i * 0.008}s both` }}>{ch}</span>
 ));
 
 function Kinetic({ style, words, word, ink, hi }) {
@@ -41,14 +54,14 @@ function Kinetic({ style, words, word, ink, hi }) {
     <div style={center}>
       <div style={{ transformStyle:"preserve-3d", animation:"stSway 5s ease-in-out infinite", fontFamily:"Georgia,serif", textTransform:"uppercase" }}>
         {words.slice(0, word + 1).map((w, i) => (
-          <div key={i} style={{ fontSize:`${Math.max(3, 14 - (word - i) * 2.6)}vmin`, color:i === word ? hi : ink, opacity:Math.max(0.3, 1 - (word - i) * 0.18), textShadow:"1px 1px 0 #0006, 3px 3px 0 #0005, 6px 6px 0 #0004, 0 0 30px #0008", animation:"stFly .4s cubic-bezier(.2,1.4,.4,1) both", transition:"font-size .3s, opacity .3s" }}>{w}</div>
+          <div key={i} style={{ fontSize:`${Math.max(3, 14 - (word - i) * 2.6)}vmin`, color:i === word ? hi : ink, opacity:Math.max(0.3, 1 - (word - i) * 0.18), textShadow:"1px 1px 0 #0006, 3px 3px 0 #0005, 6px 6px 0 #0004, 0 0 30px #0008", animation:"stFly .22s cubic-bezier(.2,1.4,.4,1) both", transition:"font-size .3s, opacity .3s" }}>{w}</div>
         ))}
       </div>
     </div>
   );
   if (style === "bloque") return (
     <div style={{ ...center, fontFamily:"Georgia,serif" }}>
-      <div key={word} style={{ position:"absolute", inset:"-20%", background:hi, clipPath:word % 2 ? "polygon(0 0,62% 0,38% 100%,0 100%)" : "polygon(38% 0,100% 0,100% 100%,62% 100%)", opacity:0.3, animation:"stWipe .4s ease-out both" }} />
+      <div key={word} style={{ position:"absolute", inset:"-20%", background:hi, clipPath:word % 2 ? "polygon(0 0,62% 0,38% 100%,0 100%)" : "polygon(38% 0,100% 0,100% 100%,62% 100%)", opacity:0.3, animation:"stWipe .25s ease-out both" }} />
       <div key={`w${word}`} style={{ position:"relative", fontSize:`min(30vmin, ${150 / Math.max(5, current.length)}vw)`, textShadow:`.05em .05em 0 ${hi}66`, animation:`stSway 3s ease-in-out infinite` }}><Letters text={current} anim="stSpin" /></div>
       <div style={{ position:"relative", fontSize:"3.4vmin", marginTop:"3vmin", opacity:0.75 }}>{past.join(" ")}</div>
     </div>
@@ -63,7 +76,7 @@ function Kinetic({ style, words, word, ink, hi }) {
           ))}
         </div>
         <div style={{ position:"relative", display:"flex", flexWrap:"wrap", justifyContent:"center", gap:"0 .3em", fontSize:"7.5vmin", maxWidth:"80vw" }}>
-          {words.slice(0, word + 1).map((w, i) => <span key={i} style={{ color:i === word ? hi : ink }}><Letters text={w} /></span>)}
+          {words.map((w, i) => <span key={i} style={{ color:i === word ? hi : ink, opacity:i <= word ? 1 : 0.3, transition:"opacity .15s, color .15s" }}>{w}</span>)}
         </div>
       </div>
     );
@@ -72,9 +85,9 @@ function Kinetic({ style, words, word, ink, hi }) {
   return (
     <div style={center}>
       {past.slice(-3).map((w, i, list) => (
-        <div key={past.length - list.length + i} style={{ fontSize:`${2.6 + i * 1.4}vmin`, opacity:0.3 + i * 0.2, transform:`translateX(${(i % 2 ? 1 : -1) * 4}vmin)`, animation:"stRise .35s ease-out both" }}>{w}</div>
+        <div key={past.length - list.length + i} style={{ fontSize:`${2.6 + i * 1.4}vmin`, opacity:0.3 + i * 0.2, transform:`translateX(${(i % 2 ? 1 : -1) * 4}vmin)`, animation:"stRise .2s ease-out both" }}>{w}</div>
       ))}
-      <div key={word} style={{ fontSize:big, textShadow:`0 0 40px ${hi}aa`, animation:"stZoom .5s cubic-bezier(.2,1.5,.4,1) both" }}><Letters text={current} /></div>
+      <div key={word} style={{ fontSize:big, textShadow:`0 0 40px ${hi}aa`, animation:"stZoom .22s cubic-bezier(.2,1.5,.4,1) both" }}><Letters text={current} /></div>
     </div>
   );
 }
@@ -121,6 +134,8 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
   const [pos, setPos] = useState({ line: -1, word: 0 });
   const rootRef = useRef();
 
+  const pace = useMemo(() => songPace(lines), [lines]);
+
   useEffect(() => {
     let id;
     const tick = () => {
@@ -129,15 +144,16 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
       for (let i = 0; i < lines.length; i++) if (t >= lines[i].time) line = i;
       let word = 0;
       if (line >= 0) {
-        const starts = wordStarts(lines[line], lines[line + 1]?.time, synced);
-        for (let i = 0; i < starts.length; i++) if (t >= starts[i]) word = i;
+        const starts = wordStarts(lines[line], lines[line + 1]?.time, pace);
+        // 0.1 s de adelanto: lo que tarda la animación en hacerse legible
+        for (let i = 0; i < starts.length; i++) if (t + 0.1 >= starts[i]) word = i;
       }
       setPos(p => (p.line === line && p.word === word ? p : { line, word }));
       id = requestAnimationFrame(tick);
     };
     tick();
     return () => cancelAnimationFrame(id);
-  }, [mediaRef, lines, offset, synced]);
+  }, [mediaRef, lines, offset, pace]);
 
   useEffect(() => {
     if (wallpaper) return;
