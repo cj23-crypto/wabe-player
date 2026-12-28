@@ -29,10 +29,16 @@ export default function Mini() {
   };
   const ellipsis = { whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" };
   return (
-    <div style={{ position:"fixed", inset:0, display:"flex", gap:18, padding:18, color:"#fff", fontFamily:"'Syne',Segoe UI,sans-serif", background:"linear-gradient(135deg,#7a1fa2,#35125f 55%,#140a2e)", border:"1px solid rgba(255,255,255,.2)" }}>
+    <div style={{ position:"fixed", inset:0, display:"flex", gap:18, padding:"30px 18px 14px", color:"#fff", fontFamily:"'Syne',Segoe UI,sans-serif", background:"linear-gradient(135deg,#7a1fa2,#35125f 55%,#140a2e)", border:"1px solid rgba(255,255,255,.2)" }}>
+      {/* Barra para arrastrar la pestaña */}
+      <div style={{ position:"absolute", top:0, left:0, right:0, height:28, display:"flex", justifyContent:"flex-end", WebkitAppRegion:"drag" }}>
+        {[["⤢","Abrir Wave Player","open"],["✕","Cerrar","close"]].map(([icon,label,type])=>(
+          <button key={type} title={label} onClick={()=>send(type)} style={{ WebkitAppRegion:"no-drag", width:34, border:"none", background:"none", color:"#fff", opacity:0.7, fontSize:14, cursor:"pointer" }}>{icon}</button>
+        ))}
+      </div>
       <div style={{ width:220, flexShrink:0, display:"flex", flexDirection:"column" }}>
-        {s.cover ? <img src={s.cover} alt="" style={{ width:130, height:130, objectFit:"cover", borderRadius:12, alignSelf:"center" }} />
-          : <div style={{ width:130, height:130, borderRadius:12, alignSelf:"center", background:"rgba(255,255,255,.1)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:44 }}>♫</div>}
+        {s.cover ? <img src={s.cover} alt="" style={{ width:110, height:110, objectFit:"cover", borderRadius:12, alignSelf:"center" }} />
+          : <div style={{ width:110, height:110, borderRadius:12, alignSelf:"center", background:"rgba(255,255,255,.1)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:44 }}>♫</div>}
         <div style={{ ...ellipsis, fontWeight:700, marginTop:10, fontSize:14 }}>{s.title || "Sin canción"}</div>
         <div style={{ ...ellipsis, fontSize:12, opacity:0.65, minHeight:16 }}>{s.artist}</div>
         <div onClick={seek} style={{ padding:"6px 0", cursor:"pointer" }}>

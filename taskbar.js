@@ -31,29 +31,31 @@ function setButtons(main, playing, command) {
   ]);
 }
 
-let mini = null, tray = null, hiddenAt = 0;
+let mini = null, tray = null;
+const alive = () => mini && !mini.isDestroyed();
+const isMiniVisible = () => !!alive() && mini.isVisible();
 
-function toggleMini(load, preload, onVisible) {
-  if (mini && !mini.isDestroyed()) {
-    // Al pulsar el icono la ventana ya perdió el foco y se ocultó: no reabrirla
-    if (mini.isVisible()) return mini.hide();
-    if (Date.now() - hiddenAt < 300) return;
-  } else {
+// Pestaña flotante. Tiene su propia entrada en la barra de tareas, así que al
+// pasar el cursor por el icono la vista previa muestra la tarjeta.
+function showMini({ load, preload, onVisible, onShown }) {
+  if (!alive()) {
+    const { workArea: a } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     mini = new BrowserWindow({
-      width: 620, height: 340, frame: false, show: false, resizable: false, skipTaskbar: true,
+      x: a.x + a.width - 572, y: a.y + a.height - 332, width: 560, height: 320,
+      title: "Wave Mini", frame: false, show: false, resizable: false,
+      minimizable: false, maximizable: false, fullscreenable: false,
       alwaysOnTop: true, backgroundColor: "#140a2e",
-      webPreferences: { preload, contextIsolation: true, nodeIntegration: false },
+      webPreferences: { preload, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
     });
-    mini.on("blur", () => mini.hide());
-    mini.on("hide", () => { hiddenAt = Date.now(); onVisible(false); });
+    mini.on("show", () => { onVisible(true); onShown(mini); });
+    mini.on("hide", () => onVisible(false));
     mini.on("closed", () => { mini = null; });
+    mini.once("ready-to-show", () => mini.showInactive()); // sin quitar el foco
     load(mini);
-  }
-  const { workArea: a } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  mini.setPosition(a.x + a.width - 632, a.y + a.height - 352);
-  mini.show();
-  onVisible(true);
+  } else if (!mini.isVisible()) mini.showInactive();
 }
+const hideMini = () => { if (isMiniVisible()) mini.hide(); };
+const getMini = () => (alive() ? mini : null);
 
 function createTray(iconPath, open) {
   if (tray) return;
@@ -61,7 +63,7 @@ function createTray(iconPath, open) {
   tray.setToolTip("Wave Player");
   tray.on("click", open);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: "Mini reproductor", click: open },
+    { label: "Abrir Wave Player", click: open },
     { label: "Salir", click: () => app.quit() },
   ]));
 }
@@ -69,4 +71,4 @@ function createTray(iconPath, open) {
 const send = (state) => { if (mini && !mini.isDestroyed()) mini.webContents.send("player-state", state); };
 const destroy = () => { mini?.destroy(); tray?.destroy(); tray = null; };
 
-module.exports = { setButtons, toggleMini, createTray, send, destroy };
+module.exports = { setButtons, showMini, hideMini, isMiniVisible, getMini, createTray, send, destroy };
