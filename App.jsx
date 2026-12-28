@@ -1,5 +1,6 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import Stage from "./Stage.jsx";
+import { useCoverHue, coverTheme } from "./colors.js";
 import SyncEditor from "./SyncEditor.jsx";
 
 /* ─── Utils ─── */
@@ -38,13 +39,14 @@ const fetchLyrics = async (query, duration) => {
     if (!res.ok) return null;
     const data = await res.json();
     const diff = (d) => (duration && d.duration ? Math.abs(d.duration - duration) : 1e6);
-    const synced = data.filter(d => d.syncedLyrics).sort((a, b) => diff(a) - diff(b))[0];
-    if (synced) return { lines: parseLRC(synced.syncedLyrics), synced: true };
-    const plain = data.find(d => d.plainLyrics);
-    if (!plain) return null;
-    const texts = plain.plainLyrics.split("\n").filter(t => t.trim());
-    const step = duration ? duration / (texts.length + 1) : 3;
-    return { lines: texts.map((text, i) => ({ time: (i + 1) * step, text: text.trim() })), synced: false };
+    const synced = data.filter(d => d.syncedLyrics).sort((a, b) => diff(a) - diff(b))
+      .slice(0, 8).map(d => ({ id:d.id, lines:parseLRC(d.syncedLyrics), synced:true }));
+    if (synced.length) return synced;
+    const step = (n) => (duration ? duration / (n + 1) : 3);
+    return data.filter(d => d.plainLyrics).slice(0, 8).map(d => {
+      const texts = d.plainLyrics.split("\n").filter(t => t.trim());
+      return { id:d.id, synced:false, lines:texts.map((text, i) => ({ time:(i + 1) * step(texts.length), text:text.trim() })) };
+    });
   } catch { return null; }
 };
 // Duración del archivo (espera a que cargue, máximo 4 s)
@@ -66,6 +68,7 @@ let nextId = 0;
 const EQ_BANDS = [60, 230, 910, 3600, 14000];
 const EQ_PRESETS = { Plano:[0,0,0,0,0], Graves:[7,4,0,0,0], Voz:[-2,0,4,3,0], Agudos:[0,0,0,4,6], Rock:[5,2,-2,2,4] };
 const EQ_KEY = "wave_eq";
+const load = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
 const loadSyncs = () => { try { return JSON.parse(localStorage.getItem("wave_sync")) || {}; } catch { return {}; } };
 const loadEQ = () => {
   try {
@@ -286,7 +289,7 @@ export default function App() {
   const [playlist, setPlaylist]   = useState([]);
   const [idx, setIdx]             = useState(0);
   const [playing, setPlaying]     = useState(false);
-  const [vol, setVol]             = useState(0.85);
+  const [vol, setVol]             = useState(() => load("wave_session").vol ?? 0.85);
   const [tab, setTab]             = useState("lyrics");
   const [lyrics, setLyrics]       = useState([]);
   const [lyricsLoading, setLL]    = useState(false);
@@ -295,8 +298,8 @@ export default function App() {
   const [themeKey, setThemeKey]   = useState(() => localStorage.getItem(THEME_KEY) || "wave");
   const [showWelcome, setWelcome] = useState(() => isElectron && !localStorage.getItem(FOLDER_KEY));
 
-  const [shuffle, setShuffle]     = useState(false);
-  const [repeat, setRepeat]       = useState("off"); // off | all | one
+  const [shuffle, setShuffle]     = useState(() => !!load("wave_session").shuffle);
+  const [repeat, setRepeat]       = useState(() => load("wave_session").repeat || "off"); // off | all | one
   const [query, setQuery]         = useState("");
   const [meta, setMeta]           = useState({});
   const [eq, setEq]               = useState(loadEQ);
@@ -310,6 +313,9 @@ export default function App() {
   const [syncing, setSyncing]     = useState(false);
   const [resync, setResync]       = useState(0);
   const [mini, setMini]           = useState(false);
+  const [versions, setVersions]   = useState({ list:[], at:0 });
+  const resumeRef   = useRef(0);
+  const sessionRef  = useRef(load("wave_session"));
   const filtersRef  = useRef();
   const eqRef       = useRef(eq);
   const historyRef  = useRef([]);   // canciones ya sonadas (modo aleatorio)
@@ -324,13 +330,15 @@ export default function App() {
   const footerRef   = useRef();
   const playingRef  = useRef(false);
 
-  const theme    = THEMES[themeKey] || THEMES.wave;
   const track    = playlist[idx] || null;
   const isVideo  = track?.type === "video";
   const mediaRef = isVideo ? videoRef : audioRef;
   const info     = (track && meta[track.id]) || {};
   const title    = info.title || track?.name;
   const offset   = offsets[track?.name] || 0; // + adelanta la letra
+  const hue      = useCoverHue(info.cover);
+  const fromCover = useMemo(() => hue && coverTheme(hue), [hue]); // estable para el visualizador
+  const theme    = themeKey === "cover" ? fromCover || THEMES.wave : THEMES[themeKey] || THEMES.wave;
 
   useEffect(() => { playingRef.current = playing; }, [playing]);
   useEffect(() => { localStorage.setItem(THEME_KEY, themeKey); }, [themeKey]);
@@ -400,7 +408,11 @@ export default function App() {
     if (!isElectron) return;
     const saved = localStorage.getItem(FOLDER_KEY);
     if (saved) window.electronAPI.openFolderPath(saved).then(paths => {
-      if (paths?.length) { setIdx(0); setPlaylist(pathsToTracks(paths)); }
+      if (!paths?.length) return;
+      const { path, time } = sessionRef.current;
+      const at = paths.indexOf(path);
+      if (at >= 0) resumeRef.current = time || 0;
+      setIdx(Math.max(0, at)); setPlaylist(pathsToTracks(paths));
     }).catch(()=>{});
   }, []);
 
@@ -411,13 +423,18 @@ export default function App() {
     const el = isVideo ? vel : ael, other = isVideo ? ael : vel;
     other.pause(); other.removeAttribute("src"); other.load();
     el.src = track.url; el.volume = vol; el.load();
+    const resume = resumeRef.current;
+    if (resume) el.addEventListener("loadedmetadata", () => {
+      if (el.src && resume < el.duration - 3) el.currentTime = resume;
+      resumeRef.current = 0;
+    }, { once:true });
     if (playingRef.current) playEl(el);
   }, [track?.id]);
 
   // Etiquetas y letra
   useEffect(() => {
     const req = ++lyricsReq.current;
-    setLyrics([]); setSyncing(false);
+    setLyrics([]); setSyncing(false); setVersions({ list:[], at:0 });
     if (!track) { setLL(false); return; }
     setLL(true);
     (async () => {
@@ -437,8 +454,11 @@ export default function App() {
       const own = loadSyncs()[track.name];
       if (own) { setLyrics(own); setSynced(true); setLL(false); return; }
       const q = data?.title && data?.artist ? `${data.artist} ${data.title}` : track.name;
-      const found = await fetchLyrics(q, await waitDuration(mediaRef.current));
+      const list = (await fetchLyrics(q, await waitDuration(mediaRef.current))) || [];
       if (req !== lyricsReq.current) return;
+      const at = Math.max(0, list.findIndex(v => v.id === load("wave_choice")[track.name]));
+      const found = list[at];
+      setVersions({ list, at });
       setLyrics(found?.lines || []); setSynced(found?.synced ?? true); setLL(false);
     })();
   }, [track?.id, resync]);
@@ -608,6 +628,27 @@ export default function App() {
     if (el && isFinite(el.duration)) el.currentTime = ratio * el.duration;
   };
 
+  const nextVersion = () => {
+    const at = (versions.at + 1) % versions.list.length;
+    const v = versions.list[at];
+    localStorage.setItem("wave_choice", JSON.stringify({ ...load("wave_choice"), [track.name]:v.id }));
+    setVersions({ ...versions, at }); setLyrics(v.lines); setSynced(v.synced);
+    nudge(-offset); // el ajuste anterior era de otra versión
+  };
+
+  // ─── Recordar dónde te quedaste ───
+  useEffect(() => {
+    if (!track?.path) return;
+    const save = () => {
+      const t = resumeRef.current || mediaRef.current?.currentTime || 0;
+      localStorage.setItem("wave_session", JSON.stringify({ path:track.path, time:t, vol, shuffle, repeat }));
+    };
+    save();
+    const id = setInterval(save, 2000);
+    window.addEventListener("beforeunload", save);
+    return () => { clearInterval(id); window.removeEventListener("beforeunload", save); };
+  }, [track?.id, vol, shuffle, repeat, isVideo]);
+
   // ─── Modo escritorio ───
   const toggleDesktop = async () => {
     if (desktop) { setDesktop(false); return window.electronAPI.stopWallpaper(); }
@@ -621,13 +662,13 @@ export default function App() {
     const el = () => mediaRef.current;
     const push = (extra) => window.electronAPI.sendState({
       time: el().currentTime, duration: el().duration || 0, at: Date.now(), playing: !el().paused, ...extra });
-    const full = () => push({ lines: lyrics, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced, view, theme: themeKey });
+    const full = () => push({ lines: lyrics, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced, view, theme: themeKey, hue });
     full();
     // repite el estado completo cada cierto tiempo por si la ventana aún no escuchaba
     let n = 0;
     const id = setInterval(() => (++n % 8 ? push() : full()), 250);
     return () => clearInterval(id);
-  }, [desktop, mini, playing, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo, view, themeKey]);
+  }, [desktop, mini, playing, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo, view, themeKey, hue]);
 
   // Atajos de teclado
   useEffect(() => {
@@ -732,7 +773,7 @@ export default function App() {
         ))}
       </div>
 
-      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} theme={themeKey} view={view} onView={toggleView} onPrev={prev} onToggle={togglePlay} onNext={()=>next()} onClose={()=>setStage(false)} />}
+      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} theme={themeKey} hue={hue} view={view} onView={toggleView} onPrev={prev} onToggle={togglePlay} onNext={()=>next()} onClose={()=>setStage(false)} />}
       {syncing && <SyncEditor lines={lyrics} mediaRef={mediaRef} onPlay={play} onSave={saveSync} onCancel={()=>setSyncing(false)} />}
       {showWelcome && <WelcomeModal onOpenFolder={openFolder} onSkip={()=>setWelcome(false)} accent={accent} />}
 
@@ -757,6 +798,7 @@ export default function App() {
             {Object.entries(THEMES).map(([k,t])=>(
               <button key={k} className={`theme-btn${themeKey===k?" active":""}`} onClick={()=>setThemeKey(k)} title={t.name}>{t.icon}</button>
             ))}
+            <button className={`theme-btn${themeKey==="cover"?" active":""}`} onClick={()=>setThemeKey("cover")} title="Colores de la carátula">◐</button>
           </div>
           <div style={{ display:"flex", gap:6, WebkitAppRegion:"no-drag" }}>
             {isElectron && <button className="btn-ghost" onClick={openFolder}>📁</button>}
@@ -813,6 +855,7 @@ export default function App() {
                 <span>{synced ? "Sincronía" : "Letra sin tiempos (aproximada)"} {offset>0?"+":""}{offset.toFixed(1)}s</span>
                 <button className="btn-ghost" title="Atrasar letra ([)" onClick={()=>nudge(-0.2)}>−</button>
                 <button className="btn-ghost" title="Adelantar letra (])" onClick={()=>nudge(0.2)}>+</button>
+                {versions.list.length>1 && !loadSyncs()[track.name] && <button className="btn-ghost" title="Probar otra letra" onClick={nextVersion}>Versión {versions.at+1}/{versions.list.length}</button>}
                 <button className="btn-ghost" onClick={()=>setSyncing(true)}>Sincronizar a mano</button>
                 {loadSyncs()[track.name] && <button className="btn-ghost" onClick={()=>{storeSync(null);setResync(n=>n+1);}}>Borrar la mía</button>}
               </div>

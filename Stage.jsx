@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Controls from "./Controls.jsx";
+import { coverPalettes } from "./colors.js";
 
 /* Modo escenario: letra cinética en 3D o tarjeta de reproductor */
 // [color 1, color 2, fondo, texto, resalte]
@@ -130,7 +131,7 @@ function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, o
   );
 }
 
-export default function Stage({ lines, mediaRef, title, artist, cover, loading, playing, onClose, onPrev, onToggle, onNext, onView, view = "anim", theme = "wave", offset = 0, synced = true, wallpaper = false }) {
+export default function Stage({ lines, mediaRef, title, artist, cover, loading, playing, onClose, onPrev, onToggle, onNext, onView, view = "anim", theme = "wave", hue, offset = 0, synced = true, wallpaper = false }) {
   const [pos, setPos] = useState({ line: -1, word: 0 });
   const rootRef = useRef();
 
@@ -169,7 +170,7 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
     };
   }, []);
 
-  const set = PALETTES[theme] || PALETTES.wave;
+  const set = theme === "cover" && hue ? coverPalettes(hue) : PALETTES[theme] || PALETTES.wave;
   const [a, b, dark, ink, hi] = set[Math.floor(Math.max(0, pos.line) / 4) % set.length];
   const style = STYLES[Math.max(0, pos.line) % STYLES.length];
   const words = lines[pos.line]?.text.split(/\s+/) || [];
