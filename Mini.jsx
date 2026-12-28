@@ -30,9 +30,11 @@ export default function Mini() {
   const ellipsis = { whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" };
   return (
     <div style={{ position:"fixed", inset:0, display:"flex", gap:18, padding:"30px 18px 14px", color:"#fff", fontFamily:"'Syne',Segoe UI,sans-serif", background:"linear-gradient(135deg,#7a1fa2,#35125f 55%,#140a2e)", border:"1px solid rgba(255,255,255,.2)" }}>
+      {/* Sin barras de desplazamiento */}
+      <style>{`::-webkit-scrollbar{display:none}body{overflow:hidden;margin:0}`}</style>
       {/* Barra para arrastrar la pestaña */}
       <div style={{ position:"absolute", top:0, left:0, right:0, height:28, display:"flex", justifyContent:"flex-end", WebkitAppRegion:"drag" }}>
-        {[["⤢","Abrir Wave Player","open"],["✕","Cerrar","close"]].map(([icon,label,type])=>(
+        {[["⤢","Abrir Wave Player","open"],["✕","Salir","close"]].map(([icon,label,type])=>(
           <button key={type} title={label} onClick={()=>send(type)} style={{ WebkitAppRegion:"no-drag", width:34, border:"none", background:"none", color:"#fff", opacity:0.7, fontSize:14, cursor:"pointer" }}>{icon}</button>
         ))}
       </div>

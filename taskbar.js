@@ -37,16 +37,18 @@ const isMiniVisible = () => !!alive() && mini.isVisible();
 
 // Pestaña flotante. Tiene su propia entrada en la barra de tareas, así que al
 // pasar el cursor por el icono la vista previa muestra la tarjeta.
-function showMini({ load, preload, onVisible, onShown }) {
+function showMini({ load, preload, onVisible, onShown, onRestore }) {
   if (!alive()) {
     const { workArea: a } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     mini = new BrowserWindow({
       x: a.x + a.width - 572, y: a.y + a.height - 332, width: 560, height: 320,
       title: "Wave Mini", frame: false, show: false, resizable: false,
-      minimizable: false, maximizable: false, fullscreenable: false,
+      maximizable: false, fullscreenable: false,
       alwaysOnTop: true, backgroundColor: "#140a2e",
       webPreferences: { preload, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
     });
+    // Segundo clic en el icono de la barra: volver a la app
+    mini.on("minimize", () => { mini.restore(); onRestore(); });
     mini.on("show", () => { onVisible(true); onShown(mini); });
     mini.on("hide", () => onVisible(false));
     mini.on("closed", () => { mini = null; });
