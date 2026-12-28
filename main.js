@@ -27,26 +27,25 @@ function getFilesFromFolder(folder, depth = 0) {
 
 let mainWin = null;
 const command = (type, value) => mainWin?.webContents.send("player-command", { type, value });
-let playing = false, hasPlayed = false, quitting = false, dialogOpen = false;
+let playing = false, hasPlayed = false, quitting = false;
 const miniOptions = {
   load: (w) => loadPage(w, "mini"),
   preload: path.join(__dirname, "preload.js"),
   onVisible: (v) => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("mini-visible", v); },
   onShown: (w) => taskbar.setButtons(w, playing, command),
 };
-// Al salir de la app aparece la pestaña flotante
-const leave = () => { if (hasPlayed && !dialogOpen && !quitting) taskbar.showMini(miniOptions); };
+// Solo hay una ventana a la vez: la app o la pestaña flotante
+function toMini() {
+  if (quitting || !mainWin) return;
+  mainWin.hide();
+  taskbar.showMini({ ...miniOptions, onRestore: openApp });
+}
 function openApp() {
   if (!mainWin) return;
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show();
   mainWin.focus();
-}
-// Los diálogos de archivos quitan el foco, pero no cuentan como salir
-async function dialogSafe(options) {
-  dialogOpen = true;
-  try { return await dialog.showOpenDialog(mainWin, options); }
-  finally { dialogOpen = false; }
+  taskbar.hideMini();
 }
 // En desarrollo se usa el servidor de Vite; instalado, los archivos compilados
 const loadPage = (win, hash = "") => app.isPackaged
@@ -74,16 +73,12 @@ function createWindow() {
   win.on("closed", () => { mainWin = null; wallpaper.stop(); taskbar.destroy(); });
   win.once("show", () => taskbar.setButtons(win, false, command));
   taskbar.createTray(path.join(__dirname, "icon.ico"), openApp);
-  win.on("blur", leave);
-  win.on("minimize", leave);
-  win.on("focus", taskbar.hideMini);
-  win.on("restore", taskbar.hideMini);
+  win.on("minimize", () => { if (hasPlayed) toMini(); });
   // Cerrar mientras suena deja la música en la pestaña flotante
   win.on("close", (e) => {
     if (quitting || !playing) return;
     e.preventDefault();
-    win.hide();
-    taskbar.showMini(miniOptions);
+    toMini();
   });
   win.once("ready-to-show", () => win.show());
 }
@@ -100,7 +95,7 @@ app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) creat
 
 // Open individual files
 ipcMain.handle("open-files", async () => {
-  const result = await dialogSafe({
+  const result = await dialog.showOpenDialog({
     properties: ["openFile", "multiSelections"],
     filters: [{ name: "Audio/Video", extensions: ["mp3","mp4","wav","flac","ogg","aac","m4a","webm","mkv","avi","opus"] }],
   });
@@ -109,7 +104,7 @@ ipcMain.handle("open-files", async () => {
 
 // Open folder via dialog — returns { folderPath, paths }
 ipcMain.handle("open-folder", async () => {
-  const result = await dialogSafe({ properties: ["openDirectory"] });
+  const result = await dialog.showOpenDialog({ properties: ["openDirectory"] });
   if (result.canceled || !result.filePaths.length) return { folderPath: null, paths: [] };
   const folder = result.filePaths[0];
   return { folderPath: folder, paths: getFilesFromFolder(folder) };
@@ -137,8 +132,7 @@ ipcMain.on("player-state", (_, state) => { wallpaper.send(state); taskbar.send(s
 ipcMain.on("player-command", (_, c) => {
   if (c.type === "open") openApp();
   else if (c.type === "close") {
-    if (mainWin && !mainWin.isVisible()) app.quit();
-    else taskbar.hideMini();
+    app.quit();
   } else command(c.type, c.value);
 });
 ipcMain.on("playing", (_, value) => {
@@ -146,4 +140,4 @@ ipcMain.on("playing", (_, value) => {
   hasPlayed ||= value;
   for (const w of [mainWin, taskbar.getMini()]) if (w) taskbar.setButtons(w, playing, command);
 });
-ipcMain.handle("toggle-mini", () => (taskbar.isMiniVisible() ? taskbar.hideMini() : taskbar.showMini(miniOptions)));
+ipcMain.handle("toggle-mini", () => toMini());
