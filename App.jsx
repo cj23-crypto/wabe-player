@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import Stage from "./Stage.jsx";
+import SyncEditor from "./SyncEditor.jsx";
 
 /* ─── Utils ─── */
 const fmt = (t) => {
@@ -65,6 +66,7 @@ let nextId = 0;
 const EQ_BANDS = [60, 230, 910, 3600, 14000];
 const EQ_PRESETS = { Plano:[0,0,0,0,0], Graves:[7,4,0,0,0], Voz:[-2,0,4,3,0], Agudos:[0,0,0,4,6], Rock:[5,2,-2,2,4] };
 const EQ_KEY = "wave_eq";
+const loadSyncs = () => { try { return JSON.parse(localStorage.getItem("wave_sync")) || {}; } catch { return {}; } };
 const loadEQ = () => {
   try {
     const v = JSON.parse(localStorage.getItem(EQ_KEY));
@@ -304,6 +306,9 @@ export default function App() {
   const [synced, setSynced]       = useState(true);
   const [offsets, setOffsets]     = useState(() => { try { return JSON.parse(localStorage.getItem("wave_offsets")) || {}; } catch { return {}; } });
   const [desktop, setDesktop]     = useState(false);
+  const [view, setView]           = useState(() => localStorage.getItem("wave_view") || "anim");
+  const [syncing, setSyncing]     = useState(false);
+  const [resync, setResync]       = useState(0);
   const filtersRef  = useRef();
   const eqRef       = useRef(eq);
   const historyRef  = useRef([]);   // canciones ya sonadas (modo aleatorio)
@@ -411,7 +416,7 @@ export default function App() {
   // Etiquetas y letra
   useEffect(() => {
     const req = ++lyricsReq.current;
-    setLyrics([]);
+    setLyrics([]); setSyncing(false);
     if (!track) { setLL(false); return; }
     setLL(true);
     (async () => {
@@ -421,12 +426,14 @@ export default function App() {
         if (data) setMeta(m => ({ ...m, [track.id]: data }));
       }
       if (req !== lyricsReq.current) return;
+      const own = loadSyncs()[track.name];
+      if (own) { setLyrics(own); setSynced(true); setLL(false); return; }
       const q = data?.title && data?.artist ? `${data.artist} ${data.title}` : track.name;
       const found = await fetchLyrics(q, await waitDuration(mediaRef.current));
       if (req !== lyricsReq.current) return;
       setLyrics(found?.lines || []); setSynced(found?.synced ?? true); setLL(false);
     })();
-  }, [track?.id]);
+  }, [track?.id, resync]);
 
   useEffect(() => {
     eqRef.current = eq;
@@ -551,6 +558,23 @@ export default function App() {
   };
   actionsRef.current = { play, pause, togglePlay, next, prev, skip, nudge };
 
+  // ─── Sincronía propia ───
+  const toggleView = () => setView(v => {
+    const n = v === "card" ? "anim" : "card";
+    localStorage.setItem("wave_view", n);
+    return n;
+  });
+  actionsRef.current.toggleView = toggleView;
+  const storeSync = (value) => {
+    const all = loadSyncs();
+    if (value) all[track.name] = value; else delete all[track.name];
+    localStorage.setItem("wave_sync", JSON.stringify(all));
+  };
+  const saveSync = (lines) => {
+    storeSync(lines); setLyrics(lines); setSynced(true); setSyncing(false);
+    nudge(-offset); // los tiempos propios no necesitan ajuste
+  };
+
   // ─── Modo escritorio ───
   const toggleDesktop = async () => {
     if (desktop) { setDesktop(false); return window.electronAPI.stopWallpaper(); }
@@ -563,14 +587,14 @@ export default function App() {
     if (!desktop) return;
     const el = () => mediaRef.current;
     const push = (extra) => window.electronAPI.sendWallpaper({
-      time: el().currentTime, at: Date.now(), playing: !el().paused, ...extra });
-    const full = () => push({ lines: lyrics, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced });
+      time: el().currentTime, duration: el().duration || 0, at: Date.now(), playing: !el().paused, ...extra });
+    const full = () => push({ lines: lyrics, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced, view, theme: themeKey });
     full();
     // repite el estado completo cada cierto tiempo por si la ventana aún no escuchaba
     let n = 0;
     const id = setInterval(() => (++n % 8 ? push() : full()), 250);
     return () => clearInterval(id);
-  }, [desktop, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo]);
+  }, [desktop, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo, view, themeKey]);
 
   // Atajos de teclado
   useEffect(() => {
@@ -586,6 +610,7 @@ export default function App() {
       else if (e.code === "ArrowDown") setVol(v => Math.max(0, v - 0.05));
       else if (e.code === "BracketRight") a.nudge(0.2);
       else if (e.code === "BracketLeft") a.nudge(-0.2);
+      else if (e.code === "KeyT") a.toggleView();
       else if (e.code === "KeyF" && !e.ctrlKey) setStage(s => !s);
       else return;
       e.preventDefault();
@@ -674,7 +699,8 @@ export default function App() {
         ))}
       </div>
 
-      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} onClose={()=>setStage(false)} />}
+      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} theme={themeKey} view={view} onView={toggleView} onPrev={prev} onToggle={togglePlay} onNext={()=>next()} onClose={()=>setStage(false)} />}
+      {syncing && <SyncEditor lines={lyrics} mediaRef={mediaRef} onPlay={play} onSave={saveSync} onCancel={()=>setSyncing(false)} />}
       {showWelcome && <WelcomeModal onOpenFolder={openFolder} onSkip={()=>setWelcome(false)} accent={accent} />}
 
       <div style={{ position:"relative", zIndex:1, display:"flex", flexDirection:"column", height:"100%" }}>
@@ -754,6 +780,8 @@ export default function App() {
                 <span>{synced ? "Sincronía" : "Letra sin tiempos (aproximada)"} {offset>0?"+":""}{offset.toFixed(1)}s</span>
                 <button className="btn-ghost" title="Atrasar letra ([)" onClick={()=>nudge(-0.2)}>−</button>
                 <button className="btn-ghost" title="Adelantar letra (])" onClick={()=>nudge(0.2)}>+</button>
+                <button className="btn-ghost" onClick={()=>setSyncing(true)}>Sincronizar a mano</button>
+                {loadSyncs()[track.name] && <button className="btn-ghost" onClick={()=>{storeSync(null);setResync(n=>n+1);}}>Borrar la mía</button>}
               </div>
             )}
             <div style={{ flex:1, overflow:"hidden", position:"relative" }}>
