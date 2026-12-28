@@ -7,6 +7,7 @@ export default function Wallpaper() {
   const last = useRef({ time: 0, playing: false, at: 0 });
   // Reloj propio entre actualizaciones para que la letra no vaya a saltos
   const mediaRef = useRef({
+    get duration() { return last.current.duration || 0; },
     get currentTime() {
       const s = last.current;
       return s.time + (s.playing ? (Date.now() - s.at) / 1000 : 0);
