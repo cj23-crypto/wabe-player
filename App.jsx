@@ -588,7 +588,7 @@ export default function App() {
 
   // ─── Sincronía propia ───
   const toggleView = () => setView(v => {
-    const n = v === "card" ? "anim" : "card";
+    const n = v === "anim" ? "card" : v === "card" ? "space" : "anim";
     localStorage.setItem("wave_view", n);
     return n;
   });
@@ -773,7 +773,7 @@ export default function App() {
         ))}
       </div>
 
-      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} theme={themeKey} hue={hue} view={view} onView={toggleView} onPrev={prev} onToggle={togglePlay} onNext={()=>next()} onClose={()=>setStage(false)} />}
+      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} theme={themeKey} hue={hue} analyserRef={analyserRef} view={view} onView={toggleView} onPrev={prev} onToggle={togglePlay} onNext={()=>next()} onClose={()=>setStage(false)} />}
       {syncing && <SyncEditor lines={lyrics} mediaRef={mediaRef} onPlay={play} onSave={saveSync} onCancel={()=>setSyncing(false)} />}
       {showWelcome && <WelcomeModal onOpenFolder={openFolder} onSkip={()=>setWelcome(false)} accent={accent} />}
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Controls from "./Controls.jsx";
+import Space from "./Space.jsx";
 import { coverPalettes } from "./colors.js";
 
 /* Modo escenario: letra cinética en 3D o tarjeta de reproductor */
@@ -131,7 +132,7 @@ function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, o
   );
 }
 
-export default function Stage({ lines, mediaRef, title, artist, cover, loading, playing, onClose, onPrev, onToggle, onNext, onView, view = "anim", theme = "wave", hue, offset = 0, synced = true, wallpaper = false }) {
+export default function Stage({ lines, mediaRef, title, artist, cover, loading, playing, onClose, onPrev, onToggle, onNext, onView, view = "anim", theme = "wave", hue, analyserRef, offset = 0, synced = true, wallpaper = false }) {
   const [pos, setPos] = useState({ line: -1, word: 0 });
   const rootRef = useRef();
 
@@ -195,6 +196,8 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
       ))}
       {view === "card" ? (
         <Card {...{ lines, title, artist, cover, loading, playing, mediaRef, onPrev, onToggle, onNext, hi }} line={pos.line} controls={!wallpaper} />
+      ) : view === "space" ? (
+        <Space {...{ words, title, playing, analyserRef }} word={pos.word} />
       ) : words.length ? (
         <Kinetic key={pos.line} {...{ style, words, ink, hi }} word={pos.word} />
       ) : (
@@ -206,7 +209,7 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
       )}
       {!wallpaper && (
         <div style={{ position:"absolute", bottom:14, width:"100%", display:"flex", justifyContent:"center", alignItems:"center", gap:14, color:"rgba(255,255,255,.45)", fontSize:"0.72rem" }}>
-          <button onClick={onView} style={{ background:"rgba(0,0,0,.35)", border:"1px solid rgba(255,255,255,.25)", color:"#fff", borderRadius:8, padding:"5px 12px", cursor:"pointer" }}>{view === "card" ? "Ver animada (T)" : "Ver tarjeta (T)"}</button>
+          <button onClick={onView} style={{ background:"rgba(0,0,0,.35)", border:"1px solid rgba(255,255,255,.25)", color:"#fff", borderRadius:8, padding:"5px 12px", cursor:"pointer" }}>{view === "anim" ? "Ver tarjeta (T)" : view === "card" ? "Ver astronauta (T)" : "Ver animada (T)"}</button>
           <span>Esc para salir · [ ] sincronía</span>
         </div>
       )}
