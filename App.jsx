@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, useCallback } from "react";
+import Stage from "./Stage.jsx";
 
 /* ─── Utils ─── */
 const fmt = (t) => {
@@ -277,6 +278,7 @@ export default function App() {
   const [eq, setEq]               = useState(loadEQ);
   const [eqOpen, setEqOpen]       = useState(false);
 
+  const [stage, setStage]         = useState(false);
   const filtersRef  = useRef();
   const eqRef       = useRef(eq);
   const historyRef  = useRef([]);   // canciones ya sonadas (modo aleatorio)
@@ -527,6 +529,7 @@ export default function App() {
       else if (e.code === "ArrowLeft") e.ctrlKey ? a.prev() : a.skip(-5);
       else if (e.code === "ArrowUp") setVol(v => Math.min(1, v + 0.05));
       else if (e.code === "ArrowDown") setVol(v => Math.max(0, v - 0.05));
+      else if (e.code === "KeyF" && !e.ctrlKey) setStage(s => !s);
       else return;
       e.preventDefault();
       if (t.tagName === "BUTTON") t.blur(); // evita que espacio también "pulse" el botón
@@ -614,6 +617,7 @@ export default function App() {
         ))}
       </div>
 
+      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} onClose={()=>setStage(false)} />}
       {showWelcome && <WelcomeModal onOpenFolder={openFolder} onSkip={()=>setWelcome(false)} accent={accent} />}
 
       <div style={{ position:"relative", zIndex:1, display:"flex", flexDirection:"column", height:"100%" }}>
@@ -767,6 +771,7 @@ export default function App() {
               <button className="ctrl-btn" title={{off:"Repetir: no",all:"Repetir lista",one:"Repetir canción"}[repeat]} onClick={()=>setRepeat(r=>r==="off"?"all":r==="all"?"one":"off")} style={repeat!=="off"?{color:accent}:undefined}>↻{repeat==="one"?"1":""}</button>
             </div>
             <div style={{ flex:1, display:"flex", justifyContent:"flex-end" }}>
+              <button className="btn-ghost" title="Modo escenario (F)" onClick={()=>setStage(true)} style={{ marginRight:6 }}>✦ Escena</button>
               <button className="btn-ghost" onClick={()=>setEqOpen(o=>!o)} style={eqOpen?{color:accent,borderColor:accent}:undefined}>EQ</button>
             </div>
           </div>
