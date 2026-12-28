@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const { readMetadata } = require("./metadata");
+const wallpaper = require("./wallpaper");
 
 const AUDIO_EXTS = [".mp3",".mp4",".wav",".flac",".ogg",".aac",".m4a",".webm",".mkv",".avi",".opus"];
 
@@ -20,6 +21,12 @@ function getFilesFromFolder(folder, depth = 0) {
   return out;
 }
 
+let mainWin = null;
+// En desarrollo se usa el servidor de Vite; instalado, los archivos compilados
+const loadPage = (win, hash = "") => app.isPackaged
+  ? win.loadFile(path.join(process.resourcesPath, "dist", "index.html"), { hash })
+  : win.loadURL("http://localhost:5173/#" + hash);
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1100, height: 720, minWidth: 360, minHeight: 600,
@@ -27,6 +34,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      backgroundThrottling: false, // sigue sincronizando el fondo al minimizar
       // Solo en desarrollo: la página viene de localhost y necesita abrir archivos locales
       webSecurity: app.isPackaged,
       preload: path.join(__dirname, "preload.js"),
@@ -35,9 +43,9 @@ function createWindow() {
     show: false,
   });
   win.setMenuBarVisibility(false);
-  // En desarrollo se usa el servidor de Vite; instalado, los archivos compilados
-  if (app.isPackaged) win.loadFile(path.join(process.resourcesPath, "dist", "index.html"));
-  else win.loadURL("http://localhost:5173");
+  loadPage(win);
+  mainWin = win;
+  win.on("closed", () => { mainWin = null; wallpaper.stop(); });
   win.once("ready-to-show", () => win.show());
 }
 
@@ -70,3 +78,14 @@ ipcMain.handle("open-folder-path", async (_, folderPath) => {
 // Título, artista, álbum y carátula de un archivo
 ipcMain.handle("read-metadata", async (_, filePath) =>
   AUDIO_EXTS.includes(path.extname(filePath).toLowerCase()) ? readMetadata(filePath) : {});
+
+// Modo escritorio
+ipcMain.handle("wallpaper-start", async () => {
+  try {
+    await wallpaper.start(w => loadPage(w, "wallpaper"), path.join(__dirname, "preload.js"),
+      () => mainWin?.webContents.send("wallpaper-closed"));
+    return { ok: true };
+  } catch (e) { return { ok: false, error: String(e.message).slice(0, 400) }; }
+});
+ipcMain.handle("wallpaper-stop", () => wallpaper.stop());
+ipcMain.on("wallpaper-state", (_, state) => wallpaper.send(state));
