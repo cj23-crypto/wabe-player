@@ -426,6 +426,13 @@ export default function App() {
         data = await window.electronAPI.readMetadata(track.path).catch(() => null);
         if (data) setMeta(m => ({ ...m, [track.id]: data }));
       }
+      // Sin carátula en el archivo: se busca en internet sin frenar la letra
+      if (!data?.cover && track.path) {
+        const name = data?.title && data?.artist ? `${data.artist} ${data.title}` : track.name;
+        window.electronAPI.findCover(name).then(cover => {
+          if (cover) setMeta(m => ({ ...m, [track.id]: { ...m[track.id], cover } }));
+        }).catch(() => {});
+      }
       if (req !== lyricsReq.current) return;
       const own = loadSyncs()[track.name];
       if (own) { setLyrics(own); setSynced(true); setLL(false); return; }
