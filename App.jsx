@@ -6,18 +6,53 @@ const fmt = (t) => {
   if (!t || isNaN(t)) return "0:00";
   return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 };
+const stamp = (m, s, f) => +m * 60 + +s + (f ? +f / 10 ** f.length : 0);
 const parseLRC = (text) => {
-  const re = /\[(\d+):(\d+)[.:](\d+)\]/g;
+  const re = /\[(\d+):(\d+)(?:[.:](\d+))?\]/g;
+  const tag = /<(\d+):(\d+)(?:[.:](\d+))?>/g;
+  const shift = -(+(text.match(/\[offset:\s*([+-]?\d+)\]/i)?.[1] || 0)) / 1000;
   const out = [];
   for (const line of text.split("\n")) {
     const matches = [...line.matchAll(re)];
-    const lyric = line.replace(re, "").trim();
-    if (!lyric) continue;
+    const raw = line.replace(re, "").trim();
+    const lyric = raw.replace(tag, "").replace(/\s+/g, " ").trim();
+    if (!matches.length || !lyric) continue;
+    // parts: [antes, min, seg, frac, texto, min, seg, frac, texto, ...]
+    const parts = raw.split(tag);
+    let words = [];
+    for (let i = 1; i < parts.length; i += 4)
+      for (const _ of parts[i + 3].trim().split(/\s+/).filter(Boolean))
+        words.push(stamp(parts[i], parts[i + 1], parts[i + 2]) + shift);
+    if (words.length !== lyric.split(" ").length) words = null;
     for (const m of matches)
-      out.push({ time: +m[1] * 60 + +m[2] + +m[3] / 100, text: lyric });
+      out.push({ time: stamp(m[1], m[2], m[3]) + shift, text: lyric, words: matches.length === 1 ? words : null });
   }
   return out.sort((a, b) => a.time - b.time);
 };
+// Elige la versión cuya duración se parece más a la del archivo
+const fetchLyrics = async (query, duration) => {
+  try {
+    const clean = query.replace(/^\d+[\s._-]+/, "").replace(/[_]/g, " ").trim();
+    const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(clean)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const diff = (d) => (duration && d.duration ? Math.abs(d.duration - duration) : 1e6);
+    const synced = data.filter(d => d.syncedLyrics).sort((a, b) => diff(a) - diff(b))[0];
+    if (synced) return { lines: parseLRC(synced.syncedLyrics), synced: true };
+    const plain = data.find(d => d.plainLyrics);
+    if (!plain) return null;
+    const texts = plain.plainLyrics.split("\n").filter(t => t.trim());
+    const step = duration ? duration / (texts.length + 1) : 3;
+    return { lines: texts.map((text, i) => ({ time: (i + 1) * step, text: text.trim() })), synced: false };
+  } catch { return null; }
+};
+// Duración del archivo (espera a que cargue, máximo 4 s)
+const waitDuration = (el) => new Promise(resolve => {
+  if (isFinite(el.duration)) return resolve(el.duration);
+  const done = () => { clearTimeout(timer); el.removeEventListener("loadedmetadata", done); resolve(isFinite(el.duration) ? el.duration : 0); };
+  const timer = setTimeout(done, 4000);
+  el.addEventListener("loadedmetadata", done);
+});
 // Codifica cada parte de la ruta para que #, ? o % no rompan la URL
 const toFileURL = (p) => {
   const unix = p.replace(/\\/g, "/");
@@ -36,20 +71,6 @@ const loadEQ = () => {
     if (Array.isArray(v) && v.length === EQ_BANDS.length) return v.map(Number);
   } catch {}
   return EQ_PRESETS.Plano;
-};
-const fetchLyrics = async (filename) => {
-  try {
-    const clean = filename.replace(/^\d+[\s._-]+/, "").replace(/[_]/g, " ").trim();
-    const res = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(clean)}`);
-    if (!res.ok) return null;
-    const data = await res.json();
-    const hit = data.find(d => d.syncedLyrics) || data[0];
-    if (!hit) return null;
-    if (hit.syncedLyrics) return parseLRC(hit.syncedLyrics);
-    return hit.plainLyrics
-      ? hit.plainLyrics.split("\n").filter(Boolean).map((text, i) => ({ time: i * 3, text }))
-      : null;
-  } catch { return null; }
 };
 const isElectron = typeof window !== "undefined" && !!window.electronAPI;
 const videoExts = ["mp4","mkv","avi","mov","webm"];
@@ -162,14 +183,14 @@ function Viz({ playing, analyserRef, theme }) {
 }
 
 /* ─── Lyrics ─── */
-function LyricsOverlay({ lines, mediaRef, loading, accent }) {
+function LyricsOverlay({ lines, mediaRef, loading, accent, offset }) {
   const [idx, setIdx] = useState(-1);
   const wrapRef = useRef();
   const activeRef = useRef();
   useEffect(() => {
     let id;
     const tick = () => {
-      const ct = mediaRef.current?.currentTime || 0;
+      const ct = (mediaRef.current?.currentTime || 0) + offset;
       let found = -1;
       for (let i = 0; i < lines.length; i++) if (ct >= lines[i].time) found = i;
       setIdx(found); // React no redibuja si el valor no cambió
@@ -177,7 +198,7 @@ function LyricsOverlay({ lines, mediaRef, loading, accent }) {
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
-  }, [mediaRef, lines]);
+  }, [mediaRef, lines, offset]);
   useEffect(() => { activeRef.current?.scrollIntoView({ behavior:"smooth", block:"center" }); }, [idx]);
   return (
     <div ref={wrapRef} style={{ height:"100%", overflowY:"auto", padding:"20px 32px", scrollbarWidth:"none", maskImage:"linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)", WebkitMaskImage:"linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)" }}>
@@ -229,6 +250,7 @@ function Progress({ mediaRef, trackName, accent }) {
       const el = mediaRef.current;
       const d = el && isFinite(el.duration) ? el.duration : 0;
       const t = d ? el.currentTime : 0;
+      if (!barRef.current) return;
       barRef.current.style.width = `${d ? (t / d) * 100 : 0}%`;
       const label = `${fmt(t)} / ${fmt(d)}`;
       if (timeRef.current.textContent !== label) timeRef.current.textContent = label;
@@ -279,6 +301,9 @@ export default function App() {
   const [eqOpen, setEqOpen]       = useState(false);
 
   const [stage, setStage]         = useState(false);
+  const [synced, setSynced]       = useState(true);
+  const [offsets, setOffsets]     = useState(() => { try { return JSON.parse(localStorage.getItem("wave_offsets")) || {}; } catch { return {}; } });
+  const [desktop, setDesktop]     = useState(false);
   const filtersRef  = useRef();
   const eqRef       = useRef(eq);
   const historyRef  = useRef([]);   // canciones ya sonadas (modo aleatorio)
@@ -299,6 +324,7 @@ export default function App() {
   const mediaRef = isVideo ? videoRef : audioRef;
   const info     = (track && meta[track.id]) || {};
   const title    = info.title || track?.name;
+  const offset   = offsets[track?.name] || 0; // + adelanta la letra
 
   useEffect(() => { playingRef.current = playing; }, [playing]);
   useEffect(() => { localStorage.setItem(THEME_KEY, themeKey); }, [themeKey]);
@@ -396,9 +422,9 @@ export default function App() {
       }
       if (req !== lyricsReq.current) return;
       const q = data?.title && data?.artist ? `${data.artist} ${data.title}` : track.name;
-      const lines = await fetchLyrics(q);
+      const found = await fetchLyrics(q, await waitDuration(mediaRef.current));
       if (req !== lyricsReq.current) return;
-      setLyrics(lines || []); setLL(false);
+      setLyrics(found?.lines || []); setSynced(found?.synced ?? true); setLL(false);
     })();
   }, [track?.id]);
 
@@ -462,7 +488,7 @@ export default function App() {
     } else fileIn.current?.click();
     setWelcome(false);
   };
-  const loadLRC = (file) => { const fr=new FileReader(); fr.onload=e=>{lyricsReq.current++;setLyrics(parseLRC(e.target.result));setLL(false);}; fr.readAsText(file); };
+  const loadLRC = (file) => { const fr=new FileReader(); fr.onload=e=>{lyricsReq.current++;setLyrics(parseLRC(e.target.result));setSynced(true);setLL(false);}; fr.readAsText(file); };
 
   const playAt = (i) => {
     setPlaying(true); playingRef.current = true;
@@ -515,7 +541,36 @@ export default function App() {
     const el = mediaRef.current;
     if (el && isFinite(el.duration)) el.currentTime = Math.max(0, Math.min(el.currentTime + s, el.duration));
   };
-  actionsRef.current = { play, pause, togglePlay, next, prev, skip };
+  const nudge = (d) => {
+    if (!track) return;
+    setOffsets(o => {
+      const n = { ...o, [track.name]: Math.round(((o[track.name] || 0) + d) * 10) / 10 };
+      localStorage.setItem("wave_offsets", JSON.stringify(n));
+      return n;
+    });
+  };
+  actionsRef.current = { play, pause, togglePlay, next, prev, skip, nudge };
+
+  // ─── Modo escritorio ───
+  const toggleDesktop = async () => {
+    if (desktop) { setDesktop(false); return window.electronAPI.stopWallpaper(); }
+    const r = await window.electronAPI.startWallpaper();
+    if (r.ok) setDesktop(true);
+    else alert("No se pudo poner en el escritorio:\n" + r.error);
+  };
+  useEffect(() => window.electronAPI?.onWallpaperClosed?.(() => setDesktop(false)), []);
+  useEffect(() => {
+    if (!desktop) return;
+    const el = () => mediaRef.current;
+    const push = (extra) => window.electronAPI.sendWallpaper({
+      time: el().currentTime, at: Date.now(), playing: !el().paused, ...extra });
+    const full = () => push({ lines: lyrics, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced });
+    full();
+    // repite el estado completo cada cierto tiempo por si la ventana aún no escuchaba
+    let n = 0;
+    const id = setInterval(() => (++n % 8 ? push() : full()), 250);
+    return () => clearInterval(id);
+  }, [desktop, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo]);
 
   // Atajos de teclado
   useEffect(() => {
@@ -529,6 +584,8 @@ export default function App() {
       else if (e.code === "ArrowLeft") e.ctrlKey ? a.prev() : a.skip(-5);
       else if (e.code === "ArrowUp") setVol(v => Math.min(1, v + 0.05));
       else if (e.code === "ArrowDown") setVol(v => Math.max(0, v - 0.05));
+      else if (e.code === "BracketRight") a.nudge(0.2);
+      else if (e.code === "BracketLeft") a.nudge(-0.2);
       else if (e.code === "KeyF" && !e.ctrlKey) setStage(s => !s);
       else return;
       e.preventDefault();
@@ -617,7 +674,7 @@ export default function App() {
         ))}
       </div>
 
-      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} onClose={()=>setStage(false)} />}
+      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} onClose={()=>setStage(false)} />}
       {showWelcome && <WelcomeModal onOpenFolder={openFolder} onSkip={()=>setWelcome(false)} accent={accent} />}
 
       <div style={{ position:"relative", zIndex:1, display:"flex", flexDirection:"column", height:"100%" }}>
@@ -692,9 +749,16 @@ export default function App() {
                 >{l}</button>
               ))}
             </div>
+            {track && lyrics.length>0 && (
+              <div style={{ display:"flex", justifyContent:"flex-end", alignItems:"center", gap:6, padding:"6px 10px", fontFamily:"'Azeret Mono',monospace", fontSize:"0.6rem", color:"rgba(255,255,255,0.4)" }}>
+                <span>{synced ? "Sincronía" : "Letra sin tiempos (aproximada)"} {offset>0?"+":""}{offset.toFixed(1)}s</span>
+                <button className="btn-ghost" title="Atrasar letra ([)" onClick={()=>nudge(-0.2)}>−</button>
+                <button className="btn-ghost" title="Adelantar letra (])" onClick={()=>nudge(0.2)}>+</button>
+              </div>
+            )}
             <div style={{ flex:1, overflow:"hidden", position:"relative" }}>
               <div style={{ position:"absolute", inset:0, display:tab==="lyrics"?"block":"none" }}>
-                <LyricsOverlay lines={lyrics} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} />
+                <LyricsOverlay lines={lyrics} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} offset={offset} />
               </div>
               <div id="video-slot" style={{ position:"absolute", inset:0, display:tab==="video"?"block":"none", background:"#000", overflow:"hidden" }}>
                 {!isVideo && (
@@ -708,7 +772,7 @@ export default function App() {
                 {isVideo&&videoLyrics&&(
                   <div style={{ position:"absolute", inset:0, zIndex:10, background:"linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.2) 55%, transparent 100%)", pointerEvents:"none" }}>
                     <div style={{ position:"absolute", bottom:0, left:0, right:0, height:"65%" }}>
-                      <LyricsOverlay lines={lyrics} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} />
+                      <LyricsOverlay lines={lyrics} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} offset={offset} />
                     </div>
                   </div>
                 )}
@@ -771,6 +835,7 @@ export default function App() {
               <button className="ctrl-btn" title={{off:"Repetir: no",all:"Repetir lista",one:"Repetir canción"}[repeat]} onClick={()=>setRepeat(r=>r==="off"?"all":r==="all"?"one":"off")} style={repeat!=="off"?{color:accent}:undefined}>↻{repeat==="one"?"1":""}</button>
             </div>
             <div style={{ flex:1, display:"flex", justifyContent:"flex-end" }}>
+              {isElectron && <button className="btn-ghost" title="Mostrar en el escritorio" onClick={toggleDesktop} style={{ marginRight:6, ...(desktop?{color:accent,borderColor:accent}:{}) }}>🖥 Escritorio</button>}
               <button className="btn-ghost" title="Modo escenario (F)" onClick={()=>setStage(true)} style={{ marginRight:6 }}>✦ Escena</button>
               <button className="btn-ghost" onClick={()=>setEqOpen(o=>!o)} style={eqOpen?{color:accent,borderColor:accent}:undefined}>EQ</button>
             </div>
