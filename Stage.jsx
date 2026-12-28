@@ -80,7 +80,7 @@ function Kinetic({ style, words, word, ink, hi }) {
 }
 
 function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, onPrev, onToggle, onNext, hi, controls }) {
-  const bar = useRef(), time = useRef(), active = useRef();
+  const bar = useRef(), time = useRef(), active = useRef(), list = useRef();
   useEffect(() => {
     let id;
     const tick = () => {
@@ -92,19 +92,22 @@ function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, o
     tick();
     return () => cancelAnimationFrame(id);
   }, [mediaRef]);
-  useEffect(() => { active.current?.scrollIntoView({ behavior:"smooth", block:"center" }); }, [line]);
+  useEffect(() => {
+    const box = list.current, el = active.current;
+    box?.scrollTo({ top:el ? el.offsetTop - (box.clientHeight - el.offsetHeight) / 2 : 0, behavior:"smooth" });
+  }, [line, lines]);
   return (
     <div onDoubleClick={e => e.stopPropagation()} style={{ position:"absolute", inset:"12vh 10vw", display:"flex", gap:"4vw", padding:"5vmin", borderRadius:28, background:"rgba(0,0,0,.28)", border:"1px solid rgba(255,255,255,.18)", backdropFilter:"blur(30px)", boxShadow:"0 40px 90px rgba(0,0,0,.5)", color:"#fff", animation:"stCard .7s cubic-bezier(.2,1.3,.4,1) both" }}>
       <div style={{ width:"32%", display:"flex", flexDirection:"column", justifyContent:"center" }}>
         {cover ? <img src={cover} alt="" style={{ width:"100%", aspectRatio:"1", objectFit:"cover", borderRadius:18, boxShadow:"0 20px 40px rgba(0,0,0,.45)", transform:playing ? "scale(1)" : "scale(.9)", transition:"transform .5s cubic-bezier(.2,1.6,.4,1)" }} />
           : <div style={{ width:"100%", aspectRatio:"1", borderRadius:18, background:"rgba(255,255,255,.1)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"10vmin" }}>♫</div>}
-        <div style={{ fontWeight:700, fontSize:"3vmin", marginTop:"2vmin", whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{title || "Sin canción"}</div>
+        <div style={{ fontWeight:700, fontSize:"3vmin", marginTop:"2vmin", flexShrink:0, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{title || "Sin canción"}</div>
         <div style={{ fontSize:"2.2vmin", opacity:0.6 }}>{artist}</div>
         <div style={{ height:5, borderRadius:9, background:"rgba(255,255,255,.2)", marginTop:"2vmin" }}><div ref={bar} style={{ height:"100%", borderRadius:9, background:hi }} /></div>
         <div ref={time} style={{ fontSize:"1.8vmin", opacity:0.6, marginTop:6 }} />
         {controls && <div style={{ marginTop:"2vmin" }}><Controls {...{ playing, onPrev, onToggle, onNext }} size={44} /></div>}
       </div>
-      <div style={{ flex:1, overflow:"hidden", maskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", WebkitMaskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", padding:"25vh 0" }}>
+      <div ref={list} style={{ position:"relative", minHeight:0, flex:1, overflow:"hidden", maskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", WebkitMaskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", padding:"25vh 0" }}>
         {!lines.length && <div style={{ opacity:0.5, fontSize:"3vmin" }}>{loading ? "Buscando letra..." : "No se encontró letra"}</div>}
         {lines.map((l, i) => (
           <p key={i} ref={i === line ? active : null} style={{ margin:"0 0 3vmin", fontWeight:800, fontSize:"4.6vmin", lineHeight:1.2, opacity:i === line ? 1 : 0.3, filter:i === line ? "none" : `blur(${Math.min(3, Math.abs(i - line) * 0.8)}px)`, transform:`scale(${i === line ? 1 : 0.92})`, transformOrigin:"left", transition:"all .45s cubic-bezier(.2,1.3,.4,1)" }}>{l.text}</p>

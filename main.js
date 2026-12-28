@@ -7,6 +7,11 @@ const taskbar = require("./taskbar");
 
 // Sin esto, Windows puede dejar de pintar ventanas que cree tapadas (el fondo)
 app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
+// Intento contra las ventanas en blanco después de usar el modo escritorio
+app.commandLine.appendSwitch("disable-direct-composition");
+// Si el proceso de una ventana muere, se vuelve a cargar
+app.on("web-contents-created", (_, contents) =>
+  contents.on("render-process-gone", () => setTimeout(() => { if (!contents.isDestroyed()) contents.reload(); }, 500)));
 
 const AUDIO_EXTS = [".mp3",".mp4",".wav",".flac",".ogg",".aac",".m4a",".webm",".mkv",".avi",".opus"];
 
@@ -40,12 +45,16 @@ function toMini() {
   mainWin.hide();
   taskbar.showMini({ ...miniOptions, onRestore: openApp });
 }
+let ignoreMinimizeUntil = 0;
 function openApp() {
   if (!mainWin) return;
+  const fromMini = taskbar.isMiniVisible();
   if (mainWin.isMinimized()) mainWin.restore();
   mainWin.show();
   mainWin.focus();
   taskbar.hideMini();
+  mainWin.webContents.invalidate?.();
+  if (fromMini) mainWin.webContents.send("app-enter");
 }
 // En desarrollo se usa el servidor de Vite; instalado, los archivos compilados
 const loadPage = (win, hash = "") => app.isPackaged
@@ -73,10 +82,12 @@ function createWindow() {
   win.on("closed", () => { mainWin = null; wallpaper.stop(); taskbar.destroy(); });
   win.once("show", () => taskbar.setButtons(win, false, command));
   taskbar.createTray(path.join(__dirname, "icon.ico"), openApp);
-  win.on("minimize", () => { if (hasPlayed) toMini(); });
+  win.on("minimize", () => { if (hasPlayed && Date.now() > ignoreMinimizeUntil) toMini(); });
   // Cerrar mientras suena deja la música en la pestaña flotante
   win.on("close", (e) => {
-    if (quitting || !playing) return;
+    if (quitting) return;
+    wallpaper.stop(); // cerrar la app también quita la escena del escritorio
+    if (!playing) return;
     e.preventDefault();
     toMini();
   });
@@ -89,7 +100,7 @@ else {
   app.on("second-instance", openApp);
   app.whenReady().then(createWindow);
 }
-app.on("before-quit", () => { quitting = true; });
+app.on("before-quit", () => { quitting = true; wallpaper.shutdown(); });
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 
@@ -123,7 +134,8 @@ ipcMain.handle("read-metadata", async (_, filePath) =>
 ipcMain.handle("wallpaper-start", async () => {
   try {
     await wallpaper.start(w => loadPage(w, "wallpaper"), path.join(__dirname, "preload.js"),
-      () => mainWin?.webContents.send("wallpaper-closed"));
+      () => { if (mainWin && !mainWin.isDestroyed()) mainWin.webContents.send("wallpaper-closed"); });
+    toMini(); // así la vista previa de la barra muestra la tarjeta, con controles
     return { ok: true };
   } catch (e) { return { ok: false, error: String(e.message).slice(0, 400) }; }
 });
@@ -132,7 +144,12 @@ ipcMain.on("player-state", (_, state) => { wallpaper.send(state); taskbar.send(s
 ipcMain.on("player-command", (_, c) => {
   if (c.type === "open") openApp();
   else if (c.type === "close") {
-    app.quit();
+    // Cierra solo la pestaña: la app queda minimizada en la barra
+    taskbar.hideMini();
+    if (mainWin && !mainWin.isVisible()) {
+      ignoreMinimizeUntil = Date.now() + 800;
+      mainWin.minimize();
+    }
   } else command(c.type, c.value);
 });
 ipcMain.on("playing", (_, value) => {

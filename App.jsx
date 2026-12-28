@@ -576,6 +576,16 @@ export default function App() {
     nudge(-offset); // los tiempos propios no necesitan ajuste
   };
 
+  // Animación de entrada al volver desde la pestaña flotante
+  useEffect(() => window.electronAPI?.onAppEnter?.(() => {
+    document.body.style.background = "#050508";
+    document.getElementById("root").animate([
+      { transform:"translate(32%,32%) scale(.25) rotate(4deg)", opacity:0, filter:"blur(16px)" },
+      { transform:"scale(1.04)", opacity:1, filter:"blur(0)", offset:0.72 },
+      { transform:"none" },
+    ], { duration:650, easing:"cubic-bezier(.2,.9,.3,1)" });
+  }), []);
+
   // ─── Mini reproductor y barra de tareas ───
   useEffect(() => window.electronAPI?.onMiniVisible?.(setMini), []);
   useEffect(() => window.electronAPI?.onPlayerCommand?.(({ type, value }) => {
