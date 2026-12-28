@@ -34,8 +34,16 @@ export default function Mini() {
       <style>{`::-webkit-scrollbar{display:none}body{overflow:hidden;margin:0}`}</style>
       {/* Barra para arrastrar la pestaña */}
       <div style={{ position:"absolute", top:0, left:0, right:0, height:28, display:"flex", justifyContent:"flex-end", WebkitAppRegion:"drag" }}>
-        {[["⤢","Abrir Wave Player","open"],["✕","Salir","close"]].map(([icon,label,type])=>(
-          <button key={type} title={label} onClick={()=>send(type)} style={{ WebkitAppRegion:"no-drag", width:34, border:"none", background:"none", color:"#fff", opacity:0.7, fontSize:14, cursor:"pointer" }}>{icon}</button>
+        {[["⤢","Abrir Wave Player","open"],["✕","Cerrar pestaña","close"]].map(([icon,label,type])=>(
+          <button key={type} title={label} onClick={async ()=>{
+            if (type === "open") {
+              // la pestaña se lanza hacia la app
+              const out = document.body.animate([{ transform:"none", opacity:1 }, { transform:"translate(-18%,-18%) scale(1.3)", opacity:0, filter:"blur(8px)" }], { duration:220, easing:"ease-in", fill:"forwards" });
+              await out.finished;
+              send(type);
+              setTimeout(() => out.cancel(), 400);
+            } else send(type);
+          }} style={{ WebkitAppRegion:"no-drag", width:34, border:"none", background:"none", color:"#fff", opacity:0.7, fontSize:14, cursor:"pointer" }}>{icon}</button>
         ))}
       </div>
       <div style={{ width:220, flexShrink:0, display:"flex", flexDirection:"column" }}>

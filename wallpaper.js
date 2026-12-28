@@ -1,7 +1,7 @@
 // Fondo de escritorio en Windows: coloca una ventana detrás de los iconos.
 // Usa PowerShell para llamar a la API de Windows, sin módulos nativos.
 const { BrowserWindow, screen } = require("electron");
-const { execFile } = require("child_process");
+const { execFile, execFileSync } = require("child_process");
 
 const API = `
 $ErrorActionPreference = 'Stop'
@@ -44,16 +44,21 @@ $win = [IntPtr]${hwnd}
 # Monitor principal (las coordenadas son relativas a todo el escritorio virtual)
 [W]::MoveWindow($win, -[W]::GetSystemMetrics(76), -[W]::GetSystemMetrics(77), [W]::GetSystemMetrics(0), [W]::GetSystemMetrics(1), $true) | Out-Null
 `;
-// Vuelve a pintar el fondo de siempre al cerrar
-const restoreScript = API + `
+// Primero suelta la ventana del escritorio y luego repinta el fondo de siempre
+const detachScript = (hwnd) => API + `
+[W]::SetParent([IntPtr]${hwnd}, [IntPtr]::Zero) | Out-Null
 $path = New-Object System.Text.StringBuilder 520
 [W]::SystemParametersInfo(0x73, 520, $path, 0) | Out-Null
 if ($path.Length -gt 0) { [W]::SystemParametersInfo(20, 0, $path, 0) | Out-Null }
 `;
+const psArgs = (script) => ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")];
+const hwndOf = (w) => {
+  const h = w.getNativeWindowHandle();
+  return h.length === 8 ? h.readBigUInt64LE().toString() : String(h.readUInt32LE());
+};
 
 const exec = (script) => new Promise((resolve, reject) => {
-  execFile("powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+  execFile("powershell.exe", psArgs(script),
     { windowsHide: true, timeout: 30000 },
     (err, _out, stderr) => (err ? reject(new Error(stderr || err.message)) : resolve()));
 });
@@ -83,18 +88,32 @@ async function open(load, preload, onClosed) {
     webPreferences: { preload, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win = w;
-  w.on("closed", () => { if (win === w) win = null; onClosed(); run(restoreScript).catch(() => {}); });
+  w.on("closed", () => { if (win === w) win = null; onClosed(); });
   try {
     await load(w);
-    const h = w.getNativeWindowHandle();
-    await run(attachScript(h.length === 8 ? h.readBigUInt64LE().toString() : h.readUInt32LE()));
+    await run(attachScript(hwndOf(w)));
     w.showInactive();
   } catch (e) {
     w.destroy();
     throw e;
   }
 }
-const stop = () => win?.destroy();
+async function stop() {
+  const w = win;
+  if (!w) return;
+  win = null;
+  w.hide();
+  await run(detachScript(hwndOf(w))).catch(() => {});
+  if (!w.isDestroyed()) w.destroy();
+}
+// Al salir de la app no hay tiempo para esperar: se hace en el momento
+function shutdown() {
+  const w = win;
+  if (!w || w.isDestroyed()) return;
+  win = null;
+  try { execFileSync("powershell.exe", psArgs(detachScript(hwndOf(w))), { windowsHide: true, timeout: 15000 }); } catch {}
+  w.destroy();
+}
 const send = (state) => win?.webContents.send("player-state", state);
 
-module.exports = { start, stop, send };
+module.exports = { start, stop, shutdown, send };
