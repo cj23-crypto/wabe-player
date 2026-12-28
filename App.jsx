@@ -17,6 +17,25 @@ const parseLRC = (text) => {
   }
   return out.sort((a, b) => a.time - b.time);
 };
+// Codifica cada parte de la ruta para que #, ? o % no rompan la URL
+const toFileURL = (p) => {
+  const unix = p.replace(/\\/g, "/");
+  const unc = unix.startsWith("//");
+  const parts = unix.replace(/^\/+/, "").split("/")
+    .map((s, i) => (i === 0 && /^[a-z]:$/i.test(s) ? s : encodeURIComponent(s)));
+  return (unc ? "file://" : "file:///") + parts.join("/");
+};
+let nextId = 0;
+const EQ_BANDS = [60, 230, 910, 3600, 14000];
+const EQ_PRESETS = { Plano:[0,0,0,0,0], Graves:[7,4,0,0,0], Voz:[-2,0,4,3,0], Agudos:[0,0,0,4,6], Rock:[5,2,-2,2,4] };
+const EQ_KEY = "wave_eq";
+const loadEQ = () => {
+  try {
+    const v = JSON.parse(localStorage.getItem(EQ_KEY));
+    if (Array.isArray(v) && v.length === EQ_BANDS.length) return v.map(Number);
+  } catch {}
+  return EQ_PRESETS.Plano;
+};
 const fetchLyrics = async (filename) => {
   try {
     const clean = filename.replace(/^\d+[\s._-]+/, "").replace(/[_]/g, " ").trim();
@@ -143,16 +162,21 @@ function Viz({ playing, analyserRef, theme }) {
 
 /* ─── Lyrics ─── */
 function LyricsOverlay({ lines, mediaRef, loading, accent }) {
-  const [ct, setCt] = useState(0);
+  const [idx, setIdx] = useState(-1);
   const wrapRef = useRef();
   const activeRef = useRef();
   useEffect(() => {
     let id;
-    const tick = () => { if (mediaRef.current) setCt(mediaRef.current.currentTime); id = requestAnimationFrame(tick); };
+    const tick = () => {
+      const ct = mediaRef.current?.currentTime || 0;
+      let found = -1;
+      for (let i = 0; i < lines.length; i++) if (ct >= lines[i].time) found = i;
+      setIdx(found); // React no redibuja si el valor no cambió
+      id = requestAnimationFrame(tick);
+    };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
-  }, [mediaRef]);
-  const idx = lines.reduce((a, l, i) => ct >= l.time ? i : a, -1);
+  }, [mediaRef, lines]);
   useEffect(() => { activeRef.current?.scrollIntoView({ behavior:"smooth", block:"center" }); }, [idx]);
   return (
     <div ref={wrapRef} style={{ height:"100%", overflowY:"auto", padding:"20px 32px", scrollbarWidth:"none", maskImage:"linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)", WebkitMaskImage:"linear-gradient(to bottom, transparent 0%, black 10%, black 90%, transparent 100%)" }}>
@@ -194,13 +218,49 @@ function WelcomeModal({ onOpenFolder, onSkip, accent }) {
   );
 }
 
+/* ─── Progress (escribe directo al DOM, sin redibujar la app) ─── */
+function Progress({ mediaRef, trackName, accent }) {
+  const barRef = useRef();
+  const timeRef = useRef();
+  useEffect(() => {
+    let id;
+    const tick = () => {
+      const el = mediaRef.current;
+      const d = el && isFinite(el.duration) ? el.duration : 0;
+      const t = d ? el.currentTime : 0;
+      barRef.current.style.width = `${d ? (t / d) * 100 : 0}%`;
+      const label = `${fmt(t)} / ${fmt(d)}`;
+      if (timeRef.current.textContent !== label) timeRef.current.textContent = label;
+      id = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(id);
+  }, [mediaRef]);
+  const seek = (e) => {
+    const el = mediaRef.current;
+    if (!el || !isFinite(el.duration)) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    el.currentTime = Math.max(0, Math.min((e.clientX - r.left) / r.width, 1)) * el.duration;
+  };
+  return (
+    <>
+      <div style={{ display:"flex", justifyContent:"flex-end", marginBottom:6 }}>
+        <span ref={timeRef} style={{ fontFamily:"'Azeret Mono',monospace", fontSize:"0.66rem", color:"rgba(255,255,255,0.25)" }}>0:00 / 0:00</span>
+      </div>
+      <div className="progress-track" onClick={seek} style={{ marginBottom:15 }} title={trackName}>
+        <div ref={barRef} style={{ height:"100%", background:accent, borderRadius:99, width:0, position:"relative" }}>
+          <div className="pdot" style={{ position:"absolute", right:-5, top:"50%", transform:"translateY(-50%)", width:0, height:0, borderRadius:"50%", background:accent, transition:"width 0.2s,height 0.2s", boxShadow:`0 0 8px ${accent}99` }} />
+        </div>
+      </div>
+    </>
+  );
+}
+
 /* ─── App ─── */
 export default function App() {
   const [playlist, setPlaylist]   = useState([]);
   const [idx, setIdx]             = useState(0);
   const [playing, setPlaying]     = useState(false);
-  const [dur, setDur]             = useState(0);
-  const [ct, setCt]               = useState(0);
   const [vol, setVol]             = useState(0.85);
   const [tab, setTab]             = useState("lyrics");
   const [lyrics, setLyrics]       = useState([]);
@@ -210,40 +270,36 @@ export default function App() {
   const [themeKey, setThemeKey]   = useState(() => localStorage.getItem(THEME_KEY) || "wave");
   const [showWelcome, setWelcome] = useState(() => isElectron && !localStorage.getItem(FOLDER_KEY));
 
+  const [shuffle, setShuffle]     = useState(false);
+  const [repeat, setRepeat]       = useState("off"); // off | all | one
+  const [query, setQuery]         = useState("");
+  const [meta, setMeta]           = useState({});
+  const [eq, setEq]               = useState(loadEQ);
+  const [eqOpen, setEqOpen]       = useState(false);
+
+  const filtersRef  = useRef();
+  const eqRef       = useRef(eq);
+  const historyRef  = useRef([]);   // canciones ya sonadas (modo aleatorio)
+  const lyricsReq   = useRef(0);    // descarta respuestas de canciones anteriores
+  const actionsRef  = useRef({});
   const audioRef    = useRef();
   const videoRef    = useRef();
   const analyserRef = useRef();
   const actxRef     = useRef();
-  const progressRef = useRef();
   const fileIn      = useRef();
   const lrcIn       = useRef();
   const footerRef   = useRef();
   const playingRef  = useRef(false);
-  const loadedRef   = useRef(-1);
 
   const theme    = THEMES[themeKey] || THEMES.wave;
   const track    = playlist[idx] || null;
   const isVideo  = track?.type === "video";
   const mediaRef = isVideo ? videoRef : audioRef;
+  const info     = (track && meta[track.id]) || {};
+  const title    = info.title || track?.name;
 
   useEffect(() => { playingRef.current = playing; }, [playing]);
   useEffect(() => { localStorage.setItem(THEME_KEY, themeKey); }, [themeKey]);
-
-  // Progress bar — direct DOM, no re-render
-  useEffect(() => {
-    let id;
-    const tick = () => {
-      const el = mediaRef.current;
-      if (el && progressRef.current) {
-        const pct = el.duration ? (el.currentTime/el.duration)*100 : 0;
-        progressRef.current.style.width = `${pct}%`;
-        setCt(el.currentTime);
-      }
-      id = requestAnimationFrame(tick);
-    };
-    id = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(id);
-  }, [isVideo]);
 
   // ─── Web Audio ───
   // AudioContext + Analyser created once, reused forever.
@@ -260,6 +316,15 @@ export default function App() {
       const ctx = getCtx();
       analyserRef.current = ctx.createAnalyser();
       analyserRef.current.fftSize = 256;
+      // filtros del ecualizador -> analizador -> salida
+      filtersRef.current = EQ_BANDS.map((freq, i) => {
+        const f = ctx.createBiquadFilter();
+        f.type = i === 0 ? "lowshelf" : i === EQ_BANDS.length - 1 ? "highshelf" : "peaking";
+        f.frequency.value = freq;
+        f.gain.value = eqRef.current[i];
+        return f;
+      });
+      filtersRef.current.reduce((a, b) => (a.connect(b), b)).connect(analyserRef.current);
       analyserRef.current.connect(ctx.destination);
     }
     return analyserRef.current;
@@ -268,7 +333,8 @@ export default function App() {
   const connectElement = useCallback((el) => {
     if (!el) return;
     const ctx = getCtx();
-    const anl = getAnalyser();
+    getAnalyser();
+    const input = filtersRef.current[0];
     // Resume context — this is a user-gesture context so it should work
     if (ctx.state === "suspended") ctx.resume();
     // Create source node once per element
@@ -278,10 +344,10 @@ export default function App() {
     }
     // Swap source: disconnect old, connect new
     if (window._waveLastSrc && window._waveLastSrc !== el._waveSrc) {
-      try { window._waveLastSrc.disconnect(anl); } catch {}
+      try { window._waveLastSrc.disconnect(input); } catch {}
     }
     if (window._waveLastSrc !== el._waveSrc) {
-      try { el._waveSrc.connect(anl); } catch {}
+      try { el._waveSrc.connect(input); } catch {}
       window._waveLastSrc = el._waveSrc;
     }
   }, [getCtx, getAnalyser]);
@@ -300,33 +366,45 @@ export default function App() {
     if (!isElectron) return;
     const saved = localStorage.getItem(FOLDER_KEY);
     if (saved) window.electronAPI.openFolderPath(saved).then(paths => {
-      if (paths?.length) { loadedRef.current=-1; setIdx(0); setPlaylist(pathsToTracks(paths)); }
+      if (paths?.length) { setIdx(0); setPlaylist(pathsToTracks(paths)); }
     }).catch(()=>{});
   }, []);
 
-  // Load track — fires on every idx/playlist change
+  // Load track — solo cuando cambia la canción
   useEffect(() => {
-    if (!track || loadedRef.current===idx) return;
-    loadedRef.current = idx;
+    if (!track) return;
     const ael = audioRef.current, vel = videoRef.current;
-    // Stop whichever element isn't needed
-    if (isVideo) {
-      if (ael) { ael.pause(); ael.src=""; }
-      if (vel) {
-        vel.src = track.url; vel.volume = vol; vel.load();
-        if (playingRef.current) playEl(vel);
+    const el = isVideo ? vel : ael, other = isVideo ? ael : vel;
+    other.pause(); other.removeAttribute("src"); other.load();
+    el.src = track.url; el.volume = vol; el.load();
+    if (playingRef.current) playEl(el);
+  }, [track?.id]);
+
+  // Etiquetas y letra
+  useEffect(() => {
+    const req = ++lyricsReq.current;
+    setLyrics([]);
+    if (!track) { setLL(false); return; }
+    setLL(true);
+    (async () => {
+      let data = meta[track.id];
+      if (!data && track.path) {
+        data = await window.electronAPI.readMetadata(track.path).catch(() => null);
+        if (data) setMeta(m => ({ ...m, [track.id]: data }));
       }
-    } else {
-      if (vel) { vel.pause(); vel.src=""; }
-      if (ael) {
-        ael.src = track.url; ael.volume = vol; ael.load();
-        if (playingRef.current) playEl(ael);
-      }
-    }
-    setCt(0); setDur(0);
-    setLyrics([]); setLL(true);
-    fetchLyrics(track.name).then(lines => { setLyrics(lines||[]); setLL(false); });
-  }, [idx, playlist, isVideo]);
+      if (req !== lyricsReq.current) return;
+      const q = data?.title && data?.artist ? `${data.artist} ${data.title}` : track.name;
+      const lines = await fetchLyrics(q);
+      if (req !== lyricsReq.current) return;
+      setLyrics(lines || []); setLL(false);
+    })();
+  }, [track?.id]);
+
+  useEffect(() => {
+    eqRef.current = eq;
+    filtersRef.current?.forEach((f, i) => { f.gain.value = eq[i]; });
+    localStorage.setItem(EQ_KEY, JSON.stringify(eq));
+  }, [eq]);
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.volume = vol;
@@ -354,20 +432,22 @@ export default function App() {
   }, [isVideo, tab]);
 
   const pathsToTracks = (paths) => paths.map(p=>({
+    id: ++nextId,
+    path: p,
     name: p.split(/[\\/]/).pop().replace(/\.[^/.]+$/,""),
-    url: `file:///${p.replace(/\\/g,"/")}`,
+    url: toFileURL(p),
     type: videoExts.includes(p.split(".").pop().toLowerCase()) ? "video" : "audio"
   }));
 
   const addFromInput = (files) => {
     const tracks = [...files].filter(f=>f.type.startsWith("audio/")||f.type.startsWith("video/"))
-      .map(f=>({name:f.name.replace(/\.[^/.]+$/,""),url:URL.createObjectURL(f),type:f.type.startsWith("video/")?"video":"audio"}));
+      .map(f=>({id:++nextId,name:f.name.replace(/\.[^/.]+$/,""),url:URL.createObjectURL(f),type:f.type.startsWith("video/")?"video":"audio"}));
     if (!tracks.length) return;
-    setPlaylist(p=>{if(p.length===0){loadedRef.current=-1;setIdx(0);}return[...p,...tracks];});
+    setPlaylist(p=>[...p,...tracks]);
   };
   const addFromPaths = (paths) => {
     const tracks = pathsToTracks(paths); if(!tracks.length) return;
-    setPlaylist(p=>{if(p.length===0){loadedRef.current=-1;setIdx(0);}return[...p,...tracks];});
+    setPlaylist(p=>[...p,...tracks]);
   };
   const openFiles = async () => {
     if (isElectron) { const p=await window.electronAPI.openFiles(); if(p?.length) addFromPaths(p); }
@@ -376,55 +456,107 @@ export default function App() {
   const openFolder = async () => {
     if (isElectron) {
       const r=await window.electronAPI.openFolder();
-      if(r?.paths?.length){if(r.folderPath)localStorage.setItem(FOLDER_KEY,r.folderPath);loadedRef.current=-1;setIdx(0);setPlaylist(pathsToTracks(r.paths));}
+      if(r?.paths?.length){if(r.folderPath)localStorage.setItem(FOLDER_KEY,r.folderPath);historyRef.current=[];setIdx(0);setPlaylist(pathsToTracks(r.paths));}
     } else fileIn.current?.click();
     setWelcome(false);
   };
-  const loadLRC = (file) => { const fr=new FileReader(); fr.onload=e=>{setLyrics(parseLRC(e.target.result));setLL(false);}; fr.readAsText(file); };
+  const loadLRC = (file) => { const fr=new FileReader(); fr.onload=e=>{lyricsReq.current++;setLyrics(parseLRC(e.target.result));setLL(false);}; fr.readAsText(file); };
 
-  const handleEnded = useCallback(() => {
-    setIdx(prev => {
-      if (prev + 1 < playlist.length) {
-        loadedRef.current = -1;
-        setPlaying(true);
-        return prev + 1;
+  const playAt = (i) => {
+    setPlaying(true); playingRef.current = true;
+    if (i === idx) { const el = mediaRef.current; el.currentTime = 0; playEl(el); }
+    else setIdx(i);
+  };
+
+  const next = (auto = false) => {
+    const n = playlist.length;
+    if (!n) return;
+    let target = idx + 1;
+    if (shuffle && n > 1) {
+      // recorre todas antes de repetir
+      let pool = playlist.map((_, i) => i).filter(i => i !== idx && !historyRef.current.includes(playlist[i].id));
+      if (!pool.length) {
+        if (auto && repeat === "off") return setPlaying(false);
+        historyRef.current = [];
+        pool = playlist.map((_, i) => i).filter(i => i !== idx);
       }
-      setPlaying(false);
-      return prev;
-    });
-  }, [playlist.length]);
-
-  const go = useCallback((dir) => {
-    setIdx(prev => {
-      const n = prev + dir;
-      if (n >= 0 && n < playlist.length) {
-        loadedRef.current = -1;
-        setPlaying(true);
-        return n;
-      }
-      return prev;
-    });
-  }, [playlist.length]);
-
-  const togglePlay = async () => {
-    const el = mediaRef.current; if(!el||!track) return;
-    if (playing) {
-      el.pause(); setPlaying(false);
-    } else {
-      await playEl(el); setPlaying(true);
+      target = pool[Math.floor(Math.random() * pool.length)];
+      historyRef.current.push(track.id);
+    } else if (target >= n) {
+      if (repeat === "all") target = 0;
+      else { if (auto) setPlaying(false); return; }
     }
+    playAt(target);
   };
 
-  const seek = async (e) => {
-    const el=mediaRef.current; if(!el||!dur) return;
-    const rect=e.currentTarget.getBoundingClientRect();
-    const v=Math.max(0,Math.min(((e.clientX-rect.left)/rect.width)*dur,dur));
-    const was=playingRef.current;
-    el.currentTime=v; setCt(v); // no pause/resume — avoids audio stutter
-    if (!was) el.pause();
+  const prev = () => {
+    const el = mediaRef.current;
+    if (el && el.currentTime > 3) { el.currentTime = 0; return; }
+    if (shuffle) {
+      const id = historyRef.current.pop();
+      const i = playlist.findIndex(t => t.id === id);
+      if (i >= 0) return playAt(i);
+    }
+    if (idx > 0) playAt(idx - 1);
+    else if (repeat === "all" && playlist.length) playAt(playlist.length - 1);
   };
 
-  const pct   = dur ? (ct/dur)*100 : 0;
+  const handleEnded = () => (repeat === "one" ? playAt(idx) : next(true));
+
+  const play = async () => {
+    const el = mediaRef.current; if (!el || !track) return;
+    await playEl(el); setPlaying(true);
+  };
+  const pause = () => { mediaRef.current?.pause(); setPlaying(false); };
+  const togglePlay = () => (playing ? pause() : play());
+  const skip = (s) => {
+    const el = mediaRef.current;
+    if (el && isFinite(el.duration)) el.currentTime = Math.max(0, Math.min(el.currentTime + s, el.duration));
+  };
+  actionsRef.current = { play, pause, togglePlay, next, prev, skip };
+
+  // Atajos de teclado
+  useEffect(() => {
+    const onKey = (e) => {
+      const t = e.target;
+      if (t.tagName === "INPUT" && t.type !== "range") return;
+      if (e.altKey || e.metaKey) return;
+      const a = actionsRef.current;
+      if (e.code === "Space") { if (!e.repeat) a.togglePlay(); }
+      else if (e.code === "ArrowRight") e.ctrlKey ? a.next() : a.skip(5);
+      else if (e.code === "ArrowLeft") e.ctrlKey ? a.prev() : a.skip(-5);
+      else if (e.code === "ArrowUp") setVol(v => Math.min(1, v + 0.05));
+      else if (e.code === "ArrowDown") setVol(v => Math.max(0, v - 0.05));
+      else return;
+      e.preventDefault();
+      if (t.tagName === "BUTTON") t.blur(); // evita que espacio también "pulse" el botón
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Teclas multimedia y controles del sistema
+  useEffect(() => {
+    const ms = navigator.mediaSession;
+    if (!ms) return;
+    const on = (k, fn) => { try { ms.setActionHandler(k, fn); } catch {} };
+    on("play", () => actionsRef.current.play());
+    on("pause", () => actionsRef.current.pause());
+    on("previoustrack", () => actionsRef.current.prev());
+    on("nexttrack", () => actionsRef.current.next());
+  }, []);
+  useEffect(() => {
+    if (!navigator.mediaSession || !track) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title, artist: info.artist || "", album: info.album || "",
+      artwork: info.cover ? [{ src: info.cover }] : [],
+    });
+  }, [track?.id, meta]);
+
+  const q = query.trim().toLowerCase();
+  const visible = playlist.map((t, i) => [t, i]).filter(([t]) =>
+    !q || [t.name, meta[t.id]?.title, meta[t.id]?.artist].some(s => s?.toLowerCase().includes(q)));
+
   const bgColor = theme.bg[idx%6];
   const auroraC = theme.aurora[idx%6];
   const accent  = theme.accent;
@@ -486,8 +618,8 @@ export default function App() {
 
       <div style={{ position:"relative", zIndex:1, display:"flex", flexDirection:"column", height:"100%" }}>
 
-        <audio ref={audioRef} onDurationChange={()=>{if(!isVideo)setDur(audioRef.current?.duration||0);}} onEnded={handleEnded} />
-        <video ref={videoRef} onDurationChange={()=>{if(isVideo)setDur(videoRef.current?.duration||0);}} onEnded={handleEnded}
+        <audio ref={audioRef} onEnded={handleEnded} />
+        <video ref={videoRef} onEnded={handleEnded}
           style={{ position:"fixed", width:1, height:1, opacity:0, top:0, left:0, pointerEvents:"none" }} />
 
         {!isElectron && <input ref={fileIn} type="file" accept="audio/*,video/*" multiple hidden onChange={e=>addFromInput(e.target.files)} />}
@@ -518,6 +650,10 @@ export default function App() {
             <div style={{ padding:"13px 14px 7px", flexShrink:0 }}>
               <span style={{ fontFamily:"'Azeret Mono',monospace", fontSize:"0.6rem", color:"rgba(255,255,255,0.25)", letterSpacing:"0.14em" }}>LISTA — {playlist.length}</span>
             </div>
+            {playlist.length>0&&(
+              <input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Buscar..."
+                style={{ margin:"0 10px 8px", padding:"7px 10px", borderRadius:8, border:"1px solid rgba(255,255,255,0.12)", background:"rgba(255,255,255,0.04)", color:"#fff", fontFamily:"'Syne',sans-serif", fontSize:"0.76rem", outline:"none", flexShrink:0 }} />
+            )}
             {playlist.length===0&&(
               <div onClick={openFiles} onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();if(!isElectron)addFromInput(e.dataTransfer.files);}}
                 style={{ margin:"8px 10px", borderRadius:10, border:"1.5px dashed rgba(255,255,255,0.09)", padding:"28px 14px", textAlign:"center", cursor:"pointer", transition:"border-color 0.2s" }}
@@ -527,11 +663,11 @@ export default function App() {
                 <p style={{ fontFamily:"'Syne',sans-serif", fontSize:"0.76rem", color:"rgba(255,255,255,0.26)" }}>{isElectron?"Clic para abrir":"Arrastra o clic"}</p>
               </div>
             )}
-            {playlist.map((t,i)=>(
-              <div key={i} className={`pl-item${i===idx?" active":""}`} onClick={()=>{loadedRef.current=-1;setIdx(i);setPlaying(true);}}>
+            {visible.map(([t,i])=>(
+              <div key={t.id} className={`pl-item${i===idx?" active":""}`} onClick={()=>playAt(i)}>
                 <span style={{ fontFamily:"'Azeret Mono',monospace", fontSize:"0.56rem", color:"rgba(255,255,255,0.2)", minWidth:16 }}>{String(i+1).padStart(2,"0")}</span>
                 <span style={{ fontFamily:"'Syne',sans-serif", fontSize:"0.78rem", color:i===idx?"#fff":"rgba(255,255,255,0.4)", fontWeight:i===idx?600:400, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
-                  {t.type==="video"?"▷ ":""}{t.name}
+                  {t.type==="video"?"▷ ":""}{meta[t.id]?.title||t.name}
                 </span>
                 {i===idx&&playing&&(
                   <div style={{ marginLeft:"auto", display:"flex", gap:2, alignItems:"flex-end", height:14, flexShrink:0 }}>
@@ -589,32 +725,50 @@ export default function App() {
         </div>
 
         <footer ref={footerRef} style={{ padding:"13px 20px 18px", borderTop:"1px solid rgba(255,255,255,0.06)", flexShrink:0, backdropFilter:"blur(12px)" }}>
-          <div style={{ marginBottom:10, display:"flex", alignItems:"baseline", gap:10 }}>
-            <span style={{ fontFamily:"'Syne',sans-serif", fontWeight:700, fontSize:"clamp(0.9rem,2.5vw,1.1rem)", color:"#fff", flex:1, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>
-              {track?.name||"Sin canción"}
-            </span>
-            <span style={{ fontFamily:"'Azeret Mono',monospace", fontSize:"0.66rem", color:"rgba(255,255,255,0.25)", flexShrink:0 }}>
-              {fmt(ct)} / {fmt(dur)}
-            </span>
-          </div>
-          <div className="progress-track" onClick={seek} style={{ marginBottom:15 }}>
-            <div ref={progressRef} style={{ height:"100%", background:accent, borderRadius:99, width:`${pct}%`, position:"relative" }}>
-              <div className="pdot" style={{ position:"absolute", right:-5, top:"50%", transform:"translateY(-50%)", width:0, height:0, borderRadius:"50%", background:accent, transition:"width 0.2s,height 0.2s", boxShadow:`0 0 8px ${accent}99` }} />
+          <div style={{ display:"flex", alignItems:"center", gap:12 }}>
+            {info.cover && <img src={info.cover} alt="" style={{ width:48, height:48, borderRadius:8, objectFit:"cover", flexShrink:0 }} />}
+            <div style={{ flex:1, minWidth:0, fontFamily:"'Syne',sans-serif", whiteSpace:"nowrap" }}>
+              <div style={{ fontWeight:700, fontSize:"clamp(0.9rem,2.5vw,1.1rem)", color:"#fff", overflow:"hidden", textOverflow:"ellipsis" }}>{title||"Sin canción"}</div>
+              {(info.artist||info.album) && (
+                <div style={{ fontSize:"0.74rem", color:"rgba(255,255,255,0.45)", overflow:"hidden", textOverflow:"ellipsis" }}>{[info.artist,info.album].filter(Boolean).join(" — ")}</div>
+              )}
             </div>
           </div>
+          <Progress key={isVideo?"v":"a"} mediaRef={mediaRef} trackName={title} accent={accent} />
+          {eqOpen && (
+            <div style={{ display:"flex", flexWrap:"wrap", gap:12, alignItems:"center", justifyContent:"center", marginBottom:12, fontFamily:"'Azeret Mono',monospace", fontSize:"0.6rem", color:"rgba(255,255,255,0.45)" }}>
+              {EQ_BANDS.map((f,i)=>(
+                <label key={f} style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:5 }}>
+                  <span>{eq[i]>0?"+":""}{eq[i]} dB</span>
+                  <input type="range" min={-12} max={12} step={1} value={eq[i]} style={{ width:76 }}
+                    onChange={e=>setEq(v=>v.map((g,j)=>j===i?+e.target.value:g))} />
+                  <span>{f>=1000?`${f/1000}k`:f} Hz</span>
+                </label>
+              ))}
+              <div style={{ display:"flex", gap:5, flexWrap:"wrap" }}>
+                {Object.entries(EQ_PRESETS).map(([n,v])=>(
+                  <button key={n} className="btn-ghost" onClick={()=>setEq(v)}>{n}</button>
+                ))}
+              </div>
+            </div>
+          )}
           <div style={{ display:"flex", alignItems:"center" }}>
             <div style={{ display:"flex", alignItems:"center", gap:7, flex:1 }}>
               <span style={{ fontSize:"0.7rem", opacity:0.35 }}>{vol===0?"🔇":vol<0.5?"🔉":"🔊"}</span>
               <input type="range" min={0} max={1} step={0.01} value={vol} onChange={e=>setVol(+e.target.value)} style={{ maxWidth:80, accentColor:accent }} />
             </div>
             <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-              <button className="ctrl-btn" onClick={()=>go(-1)}><IconPrev /></button>
+              <button className="ctrl-btn" title="Aleatorio" aria-pressed={shuffle} onClick={()=>{historyRef.current=[];setShuffle(s=>!s);}} style={shuffle?{color:accent}:undefined}>⇄</button>
+              <button className="ctrl-btn" onClick={prev} title="Anterior"><IconPrev /></button>
               <button className="play-btn" onClick={togglePlay} style={{ background:accent }}>
                 {playing ? <IconPause color={bgColor||"#111"} /> : <IconPlay color={bgColor||"#111"} />}
               </button>
-              <button className="ctrl-btn" onClick={()=>go(1)}><IconNext /></button>
+              <button className="ctrl-btn" onClick={()=>next()} title="Siguiente"><IconNext /></button>
+              <button className="ctrl-btn" title={{off:"Repetir: no",all:"Repetir lista",one:"Repetir canción"}[repeat]} onClick={()=>setRepeat(r=>r==="off"?"all":r==="all"?"one":"off")} style={repeat!=="off"?{color:accent}:undefined}>↻{repeat==="one"?"1":""}</button>
             </div>
-            <div style={{ flex:1 }} />
+            <div style={{ flex:1, display:"flex", justifyContent:"flex-end" }}>
+              <button className="btn-ghost" onClick={()=>setEqOpen(o=>!o)} style={eqOpen?{color:accent,borderColor:accent}:undefined}>EQ</button>
+            </div>
           </div>
         </footer>
       </div>
