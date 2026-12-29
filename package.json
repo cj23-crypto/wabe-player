@@ -47,6 +47,7 @@
   "wallpaper.js",
   "taskbar.js",
   "cover.js",
+  "aiProcess.js",
   "icon.ico"
 ],
 "extraResources": [
