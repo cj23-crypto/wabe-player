@@ -49,6 +49,8 @@ function showMini({ load, preload, onVisible, onShown, onRestore }) {
     });
     // Segundo clic en el icono de la barra: volver a la app
     mini.on("minimize", () => { mini.restore(); onRestore(); });
+    // Cerrarla desde la barra de tareas (o Alt+F4) cierra la app; la ✕ de la tarjeta solo la oculta
+    mini.on("close", () => app.quit());
     mini.on("show", () => { onVisible(true); onShown(mini); });
     mini.on("hide", () => onVisible(false));
     mini.on("closed", () => { mini = null; });

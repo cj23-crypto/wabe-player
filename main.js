@@ -80,18 +80,11 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   loadPage(win);
   mainWin = win;
-  win.on("closed", () => { mainWin = null; wallpaper.stop(); taskbar.destroy(); });
+  // La X cierra todo: sin esto la música seguía sonando en un proceso escondido
+  win.on("closed", () => { mainWin = null; wallpaper.shutdown(); taskbar.destroy(); app.quit(); });
   win.once("show", () => taskbar.setButtons(win, false, command));
   taskbar.createTray(path.join(__dirname, "icon.ico"), openApp);
   win.on("minimize", () => { if (hasPlayed && Date.now() > ignoreMinimizeUntil) toMini(); });
-  // Cerrar mientras suena deja la música en la pestaña flotante
-  win.on("close", (e) => {
-    if (quitting) return;
-    wallpaper.stop(); // cerrar la app también quita la escena del escritorio
-    if (!playing) return;
-    e.preventDefault();
-    toMini();
-  });
   win.once("ready-to-show", () => win.show());
 }
 
