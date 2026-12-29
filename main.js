@@ -128,6 +128,10 @@ ipcMain.handle("open-folder-path", async (_, folderPath) => {
   return getFilesFromFolder(folderPath);
 });
 
+// Audio completo, para la sincronía con IA
+ipcMain.handle("read-audio", async (_, filePath) =>
+  AUDIO_EXTS.includes(path.extname(filePath).toLowerCase()) ? fs.promises.readFile(filePath) : null);
+
 // Título, artista, álbum y carátula de un archivo
 ipcMain.handle("read-metadata", async (_, filePath) =>
   AUDIO_EXTS.includes(path.extname(filePath).toLowerCase()) ? readMetadata(filePath) : {});
