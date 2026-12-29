@@ -4,6 +4,7 @@ const fs = require("fs");
 const { readMetadata } = require("./metadata");
 const wallpaper = require("./wallpaper");
 const taskbar = require("./taskbar");
+const aiProcess = require("./aiProcess");
 const { findCover } = require("./cover");
 
 // Sin esto, Windows puede dejar de pintar ventanas que cree tapadas (el fondo)
@@ -12,7 +13,7 @@ app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 app.commandLine.appendSwitch("disable-direct-composition");
 // Si el proceso de una ventana muere, se vuelve a cargar
 app.on("web-contents-created", (_, contents) =>
-  contents.on("render-process-gone", () => setTimeout(() => { if (!contents.isDestroyed()) contents.reload(); }, 500)));
+  contents.on("render-process-gone", () => setTimeout(() => { if (!contents.isDestroyed() && !contents.isAiWorker) contents.reload(); }, 500)));
 
 const AUDIO_EXTS = [".mp3",".mp4",".wav",".flac",".ogg",".aac",".m4a",".webm",".mkv",".avi",".opus"];
 
@@ -81,7 +82,7 @@ function createWindow() {
   loadPage(win);
   mainWin = win;
   // Si la ventana se cierra de verdad, no debe quedar nada sonando escondido
-  win.on("closed", () => { mainWin = null; wallpaper.shutdown(); taskbar.destroy(); app.quit(); });
+  win.on("closed", () => { mainWin = null; aiProcess.stop(); wallpaper.shutdown(); taskbar.destroy(); app.quit(); });
   win.once("show", () => taskbar.setButtons(win, false, command));
   taskbar.createTray(path.join(__dirname, "icon.ico"), openApp);
   win.on("minimize", () => { if (hasPlayed && Date.now() > ignoreMinimizeUntil) toMini(); });
@@ -127,6 +128,9 @@ ipcMain.handle("open-folder", async () => {
 ipcMain.handle("open-folder-path", async (_, folderPath) => {
   return getFilesFromFolder(folderPath);
 });
+
+// Sincronía con IA, en su propio proceso
+aiProcess.setup({ load: (w) => loadPage(w, "ai"), preload: path.join(__dirname, "preload.js") });
 
 // Audio completo, para la sincronía con IA
 ipcMain.handle("read-audio", async (_, filePath) =>

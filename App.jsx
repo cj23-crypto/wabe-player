@@ -2,7 +2,6 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import Stage from "./Stage.jsx";
 import { useCoverHue, coverTheme } from "./colors.js";
 import SyncEditor from "./SyncEditor.jsx";
-import { aiSync } from "./aiSync.js";
 
 /* ─── Utils ─── */
 const fmt = (t) => {
@@ -324,7 +323,7 @@ export default function App() {
   const [resync, setResync]       = useState(0);
   const [mini, setMini]           = useState(false);
   const [versions, setVersions]   = useState({ list:[], at:0 });
-  const [aiOn, setAiOn]           = useState(() => localStorage.getItem("wave_ai_on") === "1");
+  const [aiOn, setAiOn]           = useState(() => localStorage.getItem("wave_ai_on2") === "1");
   const [ai, setAi]               = useState({ source:null, lines:null, status:"" }); // source: la letra a la que pertenece
   const resumeRef   = useRef(0);
   const sessionRef  = useRef(load("wave_session"));
@@ -487,26 +486,26 @@ export default function App() {
     const show = (lines, status) => setAi({ source:lyrics, lines, status });
     const saved = load("wave_ai")[track.name];
     if (saved?.text === textOf(lyrics)) { show(saved.lines, "Sincronizada con IA"); return; }
-    const cancel = new AbortController();
+    if (!track.path || !window.electronAPI?.aiRun) return;
+    let cancelled = false;
+    const off = window.electronAPI.onAiStatus(text => { if (!cancelled) show(null, text); });
+    show(null, "Preparando la IA...");
     (async () => {
-      try {
-        const data = track.path
-          ? new Uint8Array(await window.electronAPI.readAudio(track.path)).buffer
-          : await (await fetch(track.url)).arrayBuffer();
-        const lines = await aiSync({ data, lines:lyrics, synced, signal:cancel.signal, onStatus:s => show(null, s) });
-        if (cancel.signal.aborted) return;
-        if (!lines) { show(null, "La IA no entendió bien esta canción: sincronía normal"); return; }
-        remember("wave_ai", track.name, { text:textOf(lyrics), lines });
-        show(lines, "Sincronizada con IA");
-      } catch (e) {
-        console.warn("Sincronía con IA:", e);
-        if (!cancel.signal.aborted) show(null, navigator.onLine ? "La IA falló: sincronía normal" : "Sin internet: sincronía normal");
+      const result = await window.electronAPI.aiRun({ path:track.path, lines:lyrics, synced }).catch(e => ({ error:String(e) }));
+      if (cancelled || result.cancelled) return;
+      if (result.error) {
+        console.warn("Sincronía con IA:", result.error);
+        show(null, navigator.onLine ? `La IA falló, sincronía normal. Motivo: ${result.error.slice(0, 160)}` : "Sin internet: sincronía normal");
+        return;
       }
+      if (!result.lines) { show(null, "La IA no entendió bien esta canción: sincronía normal"); return; }
+      remember("wave_ai", track.name, { text:textOf(lyrics), lines:result.lines });
+      show(result.lines, "Sincronizada con IA");
     })();
-    return () => cancel.abort();
+    return () => { cancelled = true; off(); window.electronAPI.aiCancel(); };
   }, [aiOn, lyrics]);
   const toggleAi = () => {
-    localStorage.setItem("wave_ai_on", aiOn ? "0" : "1");
+    localStorage.setItem("wave_ai_on2", aiOn ? "0" : "1");
     setAi({ source:null, lines:null, status:"" });
     setAiOn(!aiOn);
   };
