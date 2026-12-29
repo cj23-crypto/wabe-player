@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
   openFiles:      () => ipcRenderer.invoke("open-files"),
   openFolder:     () => ipcRenderer.invoke("open-folder"),
   openFolderPath: (p) => ipcRenderer.invoke("open-folder-path", p),
+  readAudio:      (p) => ipcRenderer.invoke("read-audio", p),
   readMetadata:   (p) => ipcRenderer.invoke("read-metadata", p),
   startWallpaper: () => ipcRenderer.invoke("wallpaper-start"),
   stopWallpaper:  () => ipcRenderer.invoke("wallpaper-stop"),

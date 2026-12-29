@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import Stage from "./Stage.jsx";
 import { useCoverHue, coverTheme } from "./colors.js";
 import SyncEditor from "./SyncEditor.jsx";
+import { aiSync } from "./aiSync.js";
 
 /* ─── Utils ─── */
 const fmt = (t) => {
@@ -69,6 +70,15 @@ const EQ_BANDS = [60, 230, 910, 3600, 14000];
 const EQ_PRESETS = { Plano:[0,0,0,0,0], Graves:[7,4,0,0,0], Voz:[-2,0,4,3,0], Agudos:[0,0,0,4,6], Rock:[5,2,-2,2,4] };
 const EQ_KEY = "wave_eq";
 const load = (key) => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+// Guarda algo por canción (para usarlo sin internet); conserva las 150 más recientes
+const remember = (key, name, value) => {
+  const all = load(key);
+  delete all[name]; all[name] = value;
+  const names = Object.keys(all);
+  for (const old of names.slice(0, Math.max(0, names.length - 150))) delete all[old];
+  try { localStorage.setItem(key, JSON.stringify(all)); } catch {}
+};
+const textOf = (lines) => lines.map(l => l.text).join("|");
 const loadSyncs = () => { try { return JSON.parse(localStorage.getItem("wave_sync")) || {}; } catch { return {}; } };
 const loadEQ = () => {
   try {
@@ -314,6 +324,8 @@ export default function App() {
   const [resync, setResync]       = useState(0);
   const [mini, setMini]           = useState(false);
   const [versions, setVersions]   = useState({ list:[], at:0 });
+  const [aiOn, setAiOn]           = useState(() => localStorage.getItem("wave_ai_on") === "1");
+  const [ai, setAi]               = useState({ source:null, lines:null, status:"" }); // source: la letra a la que pertenece
   const resumeRef   = useRef(0);
   const sessionRef  = useRef(load("wave_session"));
   const filtersRef  = useRef();
@@ -335,7 +347,11 @@ export default function App() {
   const mediaRef = isVideo ? videoRef : audioRef;
   const info     = (track && meta[track.id]) || {};
   const title    = info.title || track?.name;
-  const offset   = offsets[track?.name] || 0; // + adelanta la letra
+  // Letra en pantalla: la de la IA si salió bien; si no, la de siempre
+  const aiLines  = aiOn && ai.source === lyrics ? ai.lines : null;
+  const shown    = aiLines || lyrics;
+  const offsetKey = aiLines ? "ai:" + track?.name : track?.name;
+  const offset   = offsets[offsetKey] || 0; // + adelanta la letra
   const hue      = useCoverHue(info.cover);
   const fromCover = useMemo(() => hue && coverTheme(hue), [hue]); // estable para el visualizador
   const theme    = themeKey === "cover" ? fromCover || THEMES.wave : THEMES[themeKey] || THEMES.wave;
@@ -457,11 +473,43 @@ export default function App() {
       const list = (await fetchLyrics(q, await waitDuration(mediaRef.current))) || [];
       if (req !== lyricsReq.current) return;
       const at = Math.max(0, list.findIndex(v => v.id === load("wave_choice")[track.name]));
-      const found = list[at];
+      // Sin internet se usa la letra guardada la última vez
+      if (list[at]) remember("wave_lyrics", track.name, list[at]);
+      const found = list[at] || load("wave_lyrics")[track.name];
       setVersions({ list, at });
       setLyrics(found?.lines || []); setSynced(found?.synced ?? true); setLL(false);
     })();
   }, [track?.id, resync]);
+
+  // Sincronía con IA: se analiza una vez por canción y se guarda
+  useEffect(() => {
+    if (!aiOn || !track || !lyrics.length || loadSyncs()[track.name]) return;
+    const show = (lines, status) => setAi({ source:lyrics, lines, status });
+    const saved = load("wave_ai")[track.name];
+    if (saved?.text === textOf(lyrics)) { show(saved.lines, "Sincronizada con IA"); return; }
+    const cancel = new AbortController();
+    (async () => {
+      try {
+        const data = track.path
+          ? new Uint8Array(await window.electronAPI.readAudio(track.path)).buffer
+          : await (await fetch(track.url)).arrayBuffer();
+        const lines = await aiSync({ data, lines:lyrics, synced, signal:cancel.signal, onStatus:s => show(null, s) });
+        if (cancel.signal.aborted) return;
+        if (!lines) { show(null, "La IA no entendió bien esta canción: sincronía normal"); return; }
+        remember("wave_ai", track.name, { text:textOf(lyrics), lines });
+        show(lines, "Sincronizada con IA");
+      } catch (e) {
+        console.warn("Sincronía con IA:", e);
+        if (!cancel.signal.aborted) show(null, navigator.onLine ? "La IA falló: sincronía normal" : "Sin internet: sincronía normal");
+      }
+    })();
+    return () => cancel.abort();
+  }, [aiOn, lyrics]);
+  const toggleAi = () => {
+    localStorage.setItem("wave_ai_on", aiOn ? "0" : "1");
+    setAi({ source:null, lines:null, status:"" });
+    setAiOn(!aiOn);
+  };
 
   useEffect(() => {
     eqRef.current = eq;
@@ -579,11 +627,16 @@ export default function App() {
   const nudge = (d) => {
     if (!track) return;
     setOffsets(o => {
-      const n = { ...o, [track.name]: Math.round(((o[track.name] || 0) + d) * 10) / 10 };
+      const n = { ...o, [offsetKey]: Math.round(((o[offsetKey] || 0) + d) * 10) / 10 };
       localStorage.setItem("wave_offsets", JSON.stringify(n));
       return n;
     });
   };
+  const zeroOffset = () => setOffsets(o => {
+    const n = { ...o, [track.name]:0 };
+    localStorage.setItem("wave_offsets", JSON.stringify(n));
+    return n;
+  });
   actionsRef.current = { play, pause, togglePlay, next, prev, skip, nudge };
 
   // ─── Sincronía propia ───
@@ -600,7 +653,7 @@ export default function App() {
   };
   const saveSync = (lines) => {
     storeSync(lines); setLyrics(lines); setSynced(true); setSyncing(false);
-    nudge(-offset); // los tiempos propios no necesitan ajuste
+    zeroOffset(); // los tiempos propios no necesitan ajuste
   };
 
   // Animación de entrada al volver desde la pestaña flotante
@@ -632,8 +685,9 @@ export default function App() {
     const at = (versions.at + 1) % versions.list.length;
     const v = versions.list[at];
     localStorage.setItem("wave_choice", JSON.stringify({ ...load("wave_choice"), [track.name]:v.id }));
+    remember("wave_lyrics", track.name, v);
     setVersions({ ...versions, at }); setLyrics(v.lines); setSynced(v.synced);
-    nudge(-offset); // el ajuste anterior era de otra versión
+    zeroOffset(); // el ajuste anterior era de otra versión
   };
 
   // ─── Recordar dónde te quedaste ───
@@ -662,13 +716,13 @@ export default function App() {
     const el = () => mediaRef.current;
     const push = (extra) => window.electronAPI.sendState({
       time: el().currentTime, duration: el().duration || 0, at: Date.now(), playing: !el().paused, ...extra });
-    const full = () => push({ lines: lyrics, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced, view, theme: themeKey, hue });
+    const full = () => push({ lines: shown, title, artist: info.artist || "", cover: info.cover || null, loading: lyricsLoading, offset, synced: synced || !!aiLines, view, theme: themeKey, hue });
     full();
     // repite el estado completo cada cierto tiempo por si la ventana aún no escuchaba
     let n = 0;
     const id = setInterval(() => (++n % 8 ? push() : full()), 250);
     return () => clearInterval(id);
-  }, [desktop, mini, playing, lyrics, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo, view, themeKey, hue]);
+  }, [desktop, mini, playing, shown, title, info.cover, info.artist, lyricsLoading, offset, synced, isVideo, view, themeKey, hue]);
 
   // Atajos de teclado
   useEffect(() => {
@@ -773,7 +827,7 @@ export default function App() {
         ))}
       </div>
 
-      {stage && <Stage lines={lyrics} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced} theme={themeKey} hue={hue} analyserRef={analyserRef} view={view} onView={toggleView} onPrev={prev} onToggle={togglePlay} onNext={()=>next()} onClose={()=>setStage(false)} />}
+      {stage && <Stage lines={shown} mediaRef={mediaRef} title={title} artist={info.artist} cover={info.cover} loading={lyricsLoading} playing={playing} offset={offset} synced={synced || !!aiLines} theme={themeKey} hue={hue} analyserRef={analyserRef} view={view} onView={toggleView} onPrev={prev} onToggle={togglePlay} onNext={()=>next()} onClose={()=>setStage(false)} />}
       {syncing && <SyncEditor lines={lyrics} mediaRef={mediaRef} onPlay={play} onSave={saveSync} onCancel={()=>setSyncing(false)} />}
       {showWelcome && <WelcomeModal onOpenFolder={openFolder} onSkip={()=>setWelcome(false)} accent={accent} />}
 
@@ -851,18 +905,20 @@ export default function App() {
               ))}
             </div>
             {track && lyrics.length>0 && (
-              <div style={{ display:"flex", justifyContent:"flex-end", alignItems:"center", gap:6, padding:"6px 10px", fontFamily:"'Azeret Mono',monospace", fontSize:"0.6rem", color:"rgba(255,255,255,0.4)" }}>
-                <span>{synced ? "Sincronía" : "Letra sin tiempos (aproximada)"} {offset>0?"+":""}{offset.toFixed(1)}s</span>
+              <div style={{ display:"flex", justifyContent:"flex-end", alignItems:"center", flexWrap:"wrap", gap:6, padding:"6px 10px", fontFamily:"'Azeret Mono',monospace", fontSize:"0.6rem", color:"rgba(255,255,255,0.4)" }}>
+                <span>{synced || aiLines ? "Sincronía" : "Letra sin tiempos (aproximada)"} {offset>0?"+":""}{offset.toFixed(1)}s</span>
                 <button className="btn-ghost" title="Atrasar letra ([)" onClick={()=>nudge(-0.2)}>−</button>
                 <button className="btn-ghost" title="Adelantar letra (])" onClick={()=>nudge(0.2)}>+</button>
                 {versions.list.length>1 && !loadSyncs()[track.name] && <button className="btn-ghost" title="Probar otra letra" onClick={nextVersion}>Versión {versions.at+1}/{versions.list.length}</button>}
                 <button className="btn-ghost" onClick={()=>setSyncing(true)}>Sincronizar a mano</button>
+                {!loadSyncs()[track.name] && <button className="btn-ghost" title="La primera vez descarga el modelo (necesita internet)" style={aiOn ? { borderColor:"#fff", color:"#fff" } : undefined} onClick={toggleAi}>✨ Sincronía IA: {aiOn ? "sí" : "no"}</button>}
+                {aiOn && ai.source===lyrics && ai.status && <span>{ai.status}</span>}
                 {loadSyncs()[track.name] && <button className="btn-ghost" onClick={()=>{storeSync(null);setResync(n=>n+1);}}>Borrar la mía</button>}
               </div>
             )}
             <div style={{ flex:1, overflow:"hidden", position:"relative" }}>
               <div style={{ position:"absolute", inset:0, display:tab==="lyrics"?"block":"none" }}>
-                <LyricsOverlay lines={lyrics} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} offset={offset} />
+                <LyricsOverlay lines={shown} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} offset={offset} />
               </div>
               <div id="video-slot" style={{ position:"absolute", inset:0, display:tab==="video"?"block":"none", background:"#000", overflow:"hidden" }}>
                 {!isVideo && (
@@ -876,7 +932,7 @@ export default function App() {
                 {isVideo&&videoLyrics&&(
                   <div style={{ position:"absolute", inset:0, zIndex:10, background:"linear-gradient(to top, rgba(0,0,0,0.8) 0%, rgba(0,0,0,0.2) 55%, transparent 100%)", pointerEvents:"none" }}>
                     <div style={{ position:"absolute", bottom:0, left:0, right:0, height:"65%" }}>
-                      <LyricsOverlay lines={lyrics} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} offset={offset} />
+                      <LyricsOverlay lines={shown} mediaRef={mediaRef} loading={lyricsLoading} accent={accent} offset={offset} />
                     </div>
                   </div>
                 )}
