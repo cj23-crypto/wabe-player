@@ -80,11 +80,19 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   loadPage(win);
   mainWin = win;
-  // La X cierra todo: sin esto la música seguía sonando en un proceso escondido
+  // Si la ventana se cierra de verdad, no debe quedar nada sonando escondido
   win.on("closed", () => { mainWin = null; wallpaper.shutdown(); taskbar.destroy(); app.quit(); });
   win.once("show", () => taskbar.setButtons(win, false, command));
   taskbar.createTray(path.join(__dirname, "icon.ico"), openApp);
   win.on("minimize", () => { if (hasPlayed && Date.now() > ignoreMinimizeUntil) toMini(); });
+  // La X muestra la pestaña flotante, donde se elige minimizar o cerrar del todo.
+  // Si ya estaba minimizada (cerrar desde la barra de tareas), se cierra.
+  win.on("close", (e) => {
+    if (quitting || !hasPlayed || win.isMinimized()) return;
+    e.preventDefault();
+    wallpaper.stop(); // cerrar la app también quita la escena del escritorio
+    toMini();
+  });
   win.once("ready-to-show", () => win.show());
 }
 
@@ -137,8 +145,9 @@ ipcMain.handle("wallpaper-stop", () => wallpaper.stop());
 ipcMain.on("player-state", (_, state) => { wallpaper.send(state); taskbar.send(state); });
 ipcMain.on("player-command", (_, c) => {
   if (c.type === "open") openApp();
-  else if (c.type === "close") {
-    // Cierra solo la pestaña: la app queda minimizada en la barra
+  else if (c.type === "quit") app.quit();
+  else if (c.type === "minimize") {
+    // Oculta solo la pestaña: la app queda minimizada en la barra
     taskbar.hideMini();
     if (mainWin && !mainWin.isVisible()) {
       ignoreMinimizeUntil = Date.now() + 800;

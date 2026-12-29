@@ -34,7 +34,7 @@ export default function Mini() {
       <style>{`::-webkit-scrollbar{display:none}body{overflow:hidden;margin:0}`}</style>
       {/* Barra para arrastrar la pestaña */}
       <div style={{ position:"absolute", top:0, left:0, right:0, height:28, display:"flex", justifyContent:"flex-end", WebkitAppRegion:"drag" }}>
-        {[["⤢","Abrir Wave Player","open"],["✕","Cerrar pestaña","close"]].map(([icon,label,type])=>(
+        {[["⤢","Abrir Wave Player","open"],["—","Minimizar","minimize"],["✕","Cerrar Wave Player","quit"]].map(([icon,label,type])=>(
           <button key={type} title={label} onClick={async ()=>{
             if (type === "open") {
               // la pestaña se lanza hacia la app
