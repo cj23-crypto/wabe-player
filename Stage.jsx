@@ -197,9 +197,9 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
       {view === "card" ? (
         <Card {...{ lines, title, artist, cover, loading, playing, mediaRef, onPrev, onToggle, onNext, hi }} line={pos.line} controls={!wallpaper} />
       ) : view === "space" ? (
-        <Space {...{ words, title, playing, analyserRef, theme, hue }} word={pos.word} />
+        <Space {...{ words, title, playing, analyserRef, theme, hue }} word={pos.word} line={pos.line} />
       ) : words.length ? (
-        <Kinetic key={pos.line} {...{ style, words, ink, hi }} word={pos.word} />
+        <Kinetic key={pos.line} {...{ style, words, ink, hi }} word={pos.word} line={pos.line} />
       ) : (
         <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", color:ink, textAlign:"center" }}>
           {cover && <img src={cover} alt="" style={{ width:"32vmin", height:"32vmin", objectFit:"cover", borderRadius:24, marginBottom:"4vmin", animation:"stCard .8s both" }} />}

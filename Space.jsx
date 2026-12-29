@@ -13,7 +13,10 @@ const THEME_HUES = { wave:320, cyber:185, amber:32, nordic:150, stealth:220 };
 const fit = (text, max, width) => `min(${max}vmin, ${width / (Math.max(2, text.length) * 0.82)}vw)`;
 const extrude = (color) => [1, 2, 3, 4, 5, 6].map(n => `${n}px ${n}px 0 ${color}`).join(",") + ", 14px 18px 30px rgba(0,0,0,.5)";
 
-export default function Space({ words, word, title, playing, analyserRef, theme, hue }) {
+// Posición del astronauta en cada composición: gigante, torre, curva y diagonal
+const POSES = ["translate(0,5vh) scale(1.08)", "translate(24vw,0) scale(.95)", "translate(0,6vh) scale(.8)", "translate(-25vw,3vh) scale(1.02)"];
+
+export default function Space({ words, word, line = 0, title, playing, analyserRef, theme, hue }) {
   // El tema da el color principal y la carátula el secundario
   const cover = hue && hue.s > 0 ? hue.h : null;
   const main = theme === "cover" && cover !== null ? cover : THEME_HUES[theme] ?? 265;
@@ -55,6 +58,50 @@ export default function Space({ words, word, title, playing, analyserRef, theme,
     return () => cancelAnimationFrame(id);
   }, [playing, analyserRef]);
 
+  // Cada verso usa una composición distinta, con palabras detrás y delante del astronauta
+  const layout = words.length ? Math.abs(line) % POSES.length : 0;
+  const cur = words[word] || "", prev = words[word - 1] || "", key = `${line}-${word}`;
+  const main3d = { color:c(main, 90, 100), textShadow:extrude(c(main, 52)) };
+  const alt3d = { color:c(main - 130, 62, 100), textShadow:extrude(c(main - 130, 28)) };
+  const slam = "spSlam .26s cubic-bezier(.2,1.4,.4,1) both";
+  const at = (style) => ({ position:"absolute", ...style });
+  let back = null, front = null;
+  if (words.length && layout === 0) { // palabra enorme detrás y su contorno por delante
+    const big = { left:0, right:0, top:"50%", translate:"0 -62%", textAlign:"center", fontSize:fit(cur, 62, 96), rotate:"-5deg" };
+    back = <div key={`g${key}`} style={at({ ...big, ...alt3d, animation:slam })}>{cur}</div>;
+    front = (<>
+      <div key={`o${key}`} style={at({ ...big, color:"transparent", WebkitTextStroke:`.35vmin ${c(main, 92, 100)}`, opacity:.55, animation:slam })}>{cur}</div>
+      <div key={`p${key}`} style={at({ left:0, right:0, bottom:"15vh", textAlign:"center", fontSize:fit(prev, 13, 60), ...main3d, animation:"spUp .18s ease-out both" })}>{prev}</div>
+    </>);
+  } else if (words.length && layout === 1) { // torre de palabras a la izquierda
+    const first = Math.max(0, word - 3);
+    const tower = (inFront) => (
+      <div style={at({ left:"5vw", top:0, bottom:0, display:"flex", flexDirection:"column", justifyContent:"center", transform:"rotateY(18deg) rotate(-4deg)" })}>
+        {words.slice(first, word + 1).map((w, i) => { const now = first + i === word; return (
+          <div key={`${line}-${first + i}`} style={{ fontSize:fit(w, now ? 27 : 19, now ? 62 : 46), ...((first + i) % 2 ? alt3d : main3d), visibility:now === inFront ? "visible" : "hidden", animation:now ? slam : "none" }}>{w}</div>
+        ); })}
+      </div>
+    );
+    back = tower(false); front = tower(true);
+  } else if (words.length && layout === 2) { // el verso en curva alrededor, la palabra actual abajo
+    const sung = words.slice(0, word + 1).join(" ");
+    const size = Math.min(130, 1350 / (Math.max(8, words.join(" ").length) * 0.82));
+    back = (
+      <svg viewBox="0 0 1600 900" style={at({ inset:0, width:"100%", height:"100%", overflow:"visible" })}>
+        <path id="spArc" d="M 260 560 A 540 420 0 0 1 1340 560" fill="none" />
+        {[[9, c(main - 130, 28)], [0, c(main - 130, 70, 100)]].map(([d, color]) => (
+          <text key={d} transform={`translate(${d} ${d})`} fill={color} fontSize={size}><textPath href="#spArc" startOffset="50%" textAnchor="middle">{sung}</textPath></text>
+        ))}
+      </svg>
+    );
+    front = <div key={`c${key}`} style={at({ left:0, right:0, bottom:"6vh", textAlign:"center", fontSize:fit(cur, 27, 90), rotate:"-3deg", ...main3d, animation:"spUp .2s cubic-bezier(.2,1.5,.4,1) both" })}>{cur}</div>;
+  } else if (words.length) { // diagonal a la derecha: la anterior queda detrás
+    const side = { right:"4vw", textAlign:"right", transform:"rotate(-11deg) rotateY(-20deg)" };
+    back = <div key={`p${key}`} style={at({ ...side, top:"16vh", fontSize:fit(prev, 34, 74), ...alt3d, animation:"spUp .18s ease-out both" })}>{prev}</div>;
+    front = <div key={`d${key}`} style={at({ ...side, bottom:"17vh", fontSize:fit(cur, 33, 66), ...main3d, animation:slam })}>{cur}</div>;
+  }
+  const lyrics = { position:"absolute", inset:0, perspective:"900px", pointerEvents:"none", fontFamily:"'Montserrat','Arial Black',sans-serif", fontWeight:900, textTransform:"uppercase", lineHeight:0.95, whiteSpace:"nowrap" };
+
   const run = playing ? "running" : "paused";
   const move = (animation) => ({ animation, animationPlayState:run });
   return (
@@ -84,7 +131,8 @@ export default function Space({ words, word, title, playing, analyserRef, theme,
       <svg viewBox="0 0 1600 900" style={{ position:"absolute", inset:0, width:"100%", height:"100%" }}>
         <ellipse cx="800" cy="430" rx="660" ry="220" transform="rotate(-22 800 430)" fill="none" stroke={c(second, 68)} strokeWidth="9" strokeLinecap="round" pathLength="1000" strokeDasharray="330 170" style={{ filter:`drop-shadow(0 0 14px ${c(second, 55)})`, ...move("spRing 7s linear infinite") }} />
       </svg>
-      <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <div style={lyrics}>{back}</div>
+      <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", transform:POSES[layout], transition:"transform .55s cubic-bezier(.3,1.3,.5,1)" }}>
         <div style={{ transform:"scale(calc(1 + var(--beat) * .07))" }}>
           <div ref={shake}>
           <img src={astronaut} alt="" style={{ display:"block", height:"66vmin", filter:`url(#spBoil) ${tint} drop-shadow(0 0 3vmin ${c(second, 55)})`, ...move("spFloat 6s ease-in-out infinite") }} />
@@ -104,18 +152,9 @@ export default function Space({ words, word, title, playing, analyserRef, theme,
       {NOTES.map(([x, y, size], i) => (
         <div key={i} style={{ position:"absolute", left:`${x}%`, top:`${y}%`, fontSize:`${size + 2}vmin`, color:c(i % 2 ? second : main + 60, 80), textShadow:`0 0 2vmin ${c(main, 65)}`, filter:"url(#spBoil)", translate:"0 calc(var(--beat) * -3vmin)", ...move(`spBob ${2.5 + (i % 3)}s ease-in-out ${i * -0.4}s infinite`) }}>{i % 2 ? "♪" : "♫"}</div>
       ))}
-      {/* Letra gigante en 3D por encima de los dibujos: palabra anterior arriba, actual abajo */}
-      <div style={{ position:"absolute", inset:0, display:"flex", flexDirection:"column", justifyContent:"center", perspective:"900px", pointerEvents:"none", fontFamily:"'Montserrat','Arial Black',sans-serif", fontWeight:900, textTransform:"uppercase", lineHeight:0.95, whiteSpace:"nowrap" }}>
-        {words.length ? (
-          <div style={{ transform:"rotate(-6deg) rotateY(-14deg)", transformStyle:"preserve-3d" }}>
-            {word > 0 && (
-              <div key={`a${word}${words[word - 1]}`} style={{ alignSelf:"flex-start", marginLeft:"6vw", fontSize:fit(words[word - 1], 19, 62), color:c(main - 130, 58, 100), textShadow:extrude(c(main - 130, 28)), animation:"spUp .18s ease-out both" }}>{words[word - 1]}</div>
-            )}
-            <div key={`b${word}${words[word]}`} style={{ textAlign:"center", fontSize:fit(words[word] || "", 34, 98), color:c(main, 90, 100), textShadow:extrude(c(main, 52)), animation:"spSlam .26s cubic-bezier(.2,1.4,.4,1) both" }}>{words[word]}</div>
-          </div>
-        ) : (
-          <div style={{ textAlign:"center", alignSelf:"center", marginTop:"70vh", fontSize:"4.5vmin", color:"#fff", textShadow:extrude("#000") }}>{title}</div>
-        )}
+      {/* Letra por delante de los dibujos */}
+      <div style={lyrics}>
+        {words.length ? front : <div style={at({ left:0, right:0, bottom:"8vh", textAlign:"center", fontSize:"4.5vmin", color:"#fff", textShadow:extrude("#000") })}>{title}</div>}
       </div>
     </div>
   );
