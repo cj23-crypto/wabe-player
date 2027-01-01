@@ -14,11 +14,11 @@ export default function Mini() {
     const id = setInterval(() => {
       const t = mediaRef.current.currentTime, d = mediaRef.current.duration;
       let found = -1;
-      for (let i = 0; i < lines.length; i++) if (t + (s.offset || 0) >= lines[i].time) found = i;
+      for (let i = 0; i < lines.length; i++) if (t + (s.offset || 0) + 0.2 >= lines[i].time) found = i;
       setLine(found);
       if (bar.current) bar.current.style.width = `${d ? Math.min(100, (t / d) * 100) : 0}%`;
       if (time.current) time.current.textContent = `${fmt(t)} / ${fmt(d)}`;
-    }, 100);
+    }, 50);
     return () => clearInterval(id);
   }, [lines, s.offset]);
   useEffect(() => { active.current?.scrollIntoView({ behavior:"smooth", block:"center" }); }, [line, lines]);
@@ -60,7 +60,7 @@ export default function Mini() {
       <div style={{ flex:1, overflowY:"auto", scrollbarWidth:"none", padding:"90px 0" }}>
         {!lines.length && <div style={{ opacity:0.5 }}>{s.loading ? "Buscando letra..." : "Sin letra"}</div>}
         {lines.map((l, i) => (
-          <p key={i} ref={i === line ? active : null} style={{ margin:"0 0 12px", fontSize:17, fontWeight:800, lineHeight:1.25, opacity:i === line ? 1 : 0.32, transform:`scale(${i === line ? 1 : 0.94})`, transformOrigin:"left", transition:"all .35s cubic-bezier(.2,1.4,.4,1)" }}>{l.text}</p>
+          <p key={i} ref={i === line ? active : null} style={{ margin:"0 0 12px", fontSize:17, fontWeight:800, lineHeight:1.25, opacity:i === line ? 1 : 0.32, transform:`scale(${i === line ? 1 : 0.94})`, transformOrigin:"left", transition:"all .15s cubic-bezier(.2,1.4,.4,1)" }}>{l.text}</p>
         ))}
       </div>
     </div>

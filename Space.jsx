@@ -63,7 +63,7 @@ export default function Space({ words, word, line = 0, title, playing, analyserR
   const cur = words[word] || "", prev = words[word - 1] || "", key = `${line}-${word}`;
   const main3d = { color:c(main, 90, 100), textShadow:extrude(c(main, 52)) };
   const alt3d = { color:c(main - 130, 62, 100), textShadow:extrude(c(main - 130, 28)) };
-  const slam = "spSlam .26s cubic-bezier(.2,1.4,.4,1) both";
+  const slam = "spSlam .12s cubic-bezier(.2,1.4,.4,1) both";
   const at = (style) => ({ position:"absolute", ...style });
   let back = null, front = null;
   if (words.length && layout === 0) { // palabra enorme detrás y su contorno por delante
@@ -71,7 +71,7 @@ export default function Space({ words, word, line = 0, title, playing, analyserR
     back = <div key={`g${key}`} style={at({ ...big, ...alt3d, animation:slam })}>{cur}</div>;
     front = (<>
       <div key={`o${key}`} style={at({ ...big, color:"transparent", WebkitTextStroke:`.35vmin ${c(main, 92, 100)}`, opacity:.55, animation:slam })}>{cur}</div>
-      <div key={`p${key}`} style={at({ left:0, right:0, bottom:"15vh", textAlign:"center", fontSize:fit(prev, 13, 60), ...main3d, animation:"spUp .18s ease-out both" })}>{prev}</div>
+      <div key={`p${key}`} style={at({ left:0, right:0, bottom:"15vh", textAlign:"center", fontSize:fit(prev, 13, 60), ...main3d, animation:"spUp .1s ease-out both" })}>{prev}</div>
     </>);
   } else if (words.length && layout === 1) { // torre de palabras a la izquierda
     const first = Math.max(0, word - 3);
@@ -94,10 +94,10 @@ export default function Space({ words, word, line = 0, title, playing, analyserR
         ))}
       </svg>
     );
-    front = <div key={`c${key}`} style={at({ left:0, right:0, bottom:"6vh", textAlign:"center", fontSize:fit(cur, 27, 90), rotate:"-3deg", ...main3d, animation:"spUp .2s cubic-bezier(.2,1.5,.4,1) both" })}>{cur}</div>;
+    front = <div key={`c${key}`} style={at({ left:0, right:0, bottom:"6vh", textAlign:"center", fontSize:fit(cur, 27, 90), rotate:"-3deg", ...main3d, animation:"spUp .1s cubic-bezier(.2,1.5,.4,1) both" })}>{cur}</div>;
   } else if (words.length) { // diagonal a la derecha: la anterior queda detrás
     const side = { right:"4vw", textAlign:"right", transform:"rotate(-11deg) rotateY(-20deg)" };
-    back = <div key={`p${key}`} style={at({ ...side, top:"16vh", fontSize:fit(prev, 34, 74), ...alt3d, animation:"spUp .18s ease-out both" })}>{prev}</div>;
+    back = <div key={`p${key}`} style={at({ ...side, top:"16vh", fontSize:fit(prev, 34, 74), ...alt3d, animation:"spUp .1s ease-out both" })}>{prev}</div>;
     front = <div key={`d${key}`} style={at({ ...side, bottom:"17vh", fontSize:fit(cur, 33, 66), ...main3d, animation:slam })}>{cur}</div>;
   }
   const lyrics = { position:"absolute", inset:0, perspective:"900px", pointerEvents:"none", fontFamily:"'Montserrat','Arial Black',sans-serif", fontWeight:900, textTransform:"uppercase", lineHeight:0.95, whiteSpace:"nowrap" };
@@ -113,8 +113,8 @@ export default function Space({ words, word, line = 0, title, playing, analyserR
         @keyframes spTwinkle{0%,100%{opacity:.25;scale:.7}50%{opacity:1;scale:1.3}}
         @keyframes spRing{to{stroke-dashoffset:-1000}}
         @keyframes spSpin{to{rotate:360deg}}
-        @keyframes spSlam{from{opacity:0;transform:translateX(45vw) scale(1.7) rotateY(-55deg);filter:blur(14px)}to{opacity:1;transform:none;filter:blur(0)}}
-        @keyframes spUp{from{transform:translateY(35vmin) scale(1.6);opacity:.4}to{transform:none;opacity:1}}
+        @keyframes spSlam{from{opacity:.6;transform:translateX(7vw) scale(1.25) rotateY(-18deg)}to{opacity:1;transform:none}}
+        @keyframes spUp{from{transform:translateY(8vmin) scale(1.2);opacity:.7}to{transform:none;opacity:1}}
       `}</style>
       <svg width="0" height="0" style={{ position:"absolute" }}>
         <filter id="spBoil" x="-10%" y="-10%" width="120%" height="120%">
@@ -132,7 +132,7 @@ export default function Space({ words, word, line = 0, title, playing, analyserR
         <ellipse cx="800" cy="430" rx="660" ry="220" transform="rotate(-22 800 430)" fill="none" stroke={c(second, 68)} strokeWidth="9" strokeLinecap="round" pathLength="1000" strokeDasharray="330 170" style={{ filter:`drop-shadow(0 0 14px ${c(second, 55)})`, ...move("spRing 7s linear infinite") }} />
       </svg>
       <div style={lyrics}>{back}</div>
-      <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", transform:POSES[layout], transition:"transform .55s cubic-bezier(.3,1.3,.5,1)" }}>
+      <div style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", transform:POSES[layout], transition:"transform .25s cubic-bezier(.3,1.3,.5,1)" }}>
         <div style={{ transform:"scale(calc(1 + var(--beat) * .07))" }}>
           <div ref={shake}>
           <img src={astronaut} alt="" style={{ display:"block", height:"66vmin", filter:`url(#spBoil) ${tint} drop-shadow(0 0 3vmin ${c(second, 55)})`, ...move("spFloat 6s ease-in-out infinite") }} />
