@@ -204,7 +204,7 @@ function LyricsOverlay({ lines, mediaRef, loading, accent, offset }) {
   useEffect(() => {
     let id;
     const tick = () => {
-      const ct = (mediaRef.current?.currentTime || 0) + offset;
+      const ct = (mediaRef.current?.currentTime || 0) + offset + 0.2;
       let found = -1;
       for (let i = 0; i < lines.length; i++) if (ct >= lines[i].time) found = i;
       setIdx(found); // React no redibuja si el valor no cambió
@@ -220,7 +220,7 @@ function LyricsOverlay({ lines, mediaRef, loading, accent, offset }) {
       {lines.map((l, i) => {
         const on = i===idx, dist = Math.abs(i-idx);
         return (
-          <p key={i} ref={on ? activeRef : null} style={{ margin:"0 0 20px", textAlign:"center", fontFamily:"'Syne',sans-serif", fontSize: on?"clamp(1.1rem,3vw,1.4rem)":"clamp(0.85rem,2.5vw,1rem)", fontWeight: on?700:400, color: on ? accent : "#fff", opacity: on?1:Math.max(0.12,0.5-dist*0.1), filter:`blur(${on?0:Math.min(dist*1.2,4)}px)`, transition:"all 0.35s ease", transform: on?"scale(1.04)":"scale(1)", lineHeight:1.45, textShadow: on?`0 0 20px ${accent}88`:"none" }}>{l.text}</p>
+          <p key={i} ref={on ? activeRef : null} style={{ margin:"0 0 20px", textAlign:"center", fontFamily:"'Syne',sans-serif", fontSize: on?"clamp(1.1rem,3vw,1.4rem)":"clamp(0.85rem,2.5vw,1rem)", fontWeight: on?700:400, color: on ? accent : "#fff", opacity: on?1:Math.max(0.12,0.5-dist*0.1), filter:`blur(${on?0:Math.min(dist*1.2,4)}px)`, transition:"all 0.15s ease", transform: on?"scale(1.04)":"scale(1)", lineHeight:1.45, textShadow: on?`0 0 20px ${accent}88`:"none" }}>{l.text}</p>
         );
       })}
       {!loading && lines.length===0 && (

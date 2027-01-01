@@ -44,7 +44,7 @@ function wordStarts(line, nextTime, pace) {
 
 // Letras que entran una por una
 const Letters = ({ text, anim = "stDrop" }) => [...text].map((ch, i) => (
-  <span key={i} style={{ display:"inline-block", whiteSpace:"pre", animation:`${anim} .22s cubic-bezier(.2,1.6,.4,1) ${i * 0.008}s both` }}>{ch}</span>
+  <span key={i} style={{ display:"inline-block", whiteSpace:"pre", animation:`${anim} .12s cubic-bezier(.2,1.6,.4,1) ${i * 0.008}s both` }}>{ch}</span>
 ));
 
 function Kinetic({ style, words, word, ink, hi }) {
@@ -56,14 +56,14 @@ function Kinetic({ style, words, word, ink, hi }) {
     <div style={center}>
       <div style={{ transformStyle:"preserve-3d", animation:"stSway 5s ease-in-out infinite", fontFamily:"Georgia,serif", textTransform:"uppercase" }}>
         {words.slice(0, word + 1).map((w, i) => (
-          <div key={i} style={{ fontSize:`${Math.max(3, 14 - (word - i) * 2.6)}vmin`, color:i === word ? hi : ink, opacity:Math.max(0.3, 1 - (word - i) * 0.18), textShadow:"1px 1px 0 #0006, 3px 3px 0 #0005, 6px 6px 0 #0004, 0 0 30px #0008", animation:"stFly .22s cubic-bezier(.2,1.4,.4,1) both", transition:"font-size .3s, opacity .3s" }}>{w}</div>
+          <div key={i} style={{ fontSize:`${Math.max(3, 14 - (word - i) * 2.6)}vmin`, color:i === word ? hi : ink, opacity:Math.max(0.3, 1 - (word - i) * 0.18), textShadow:"1px 1px 0 #0006, 3px 3px 0 #0005, 6px 6px 0 #0004, 0 0 30px #0008", animation:"stFly .12s cubic-bezier(.2,1.4,.4,1) both", transition:"font-size .12s, opacity .12s" }}>{w}</div>
         ))}
       </div>
     </div>
   );
   if (style === "bloque") return (
     <div style={{ ...center, fontFamily:"Georgia,serif" }}>
-      <div key={word} style={{ position:"absolute", inset:"-20%", background:hi, clipPath:word % 2 ? "polygon(0 0,62% 0,38% 100%,0 100%)" : "polygon(38% 0,100% 0,100% 100%,62% 100%)", opacity:0.3, animation:"stWipe .25s ease-out both" }} />
+      <div key={word} style={{ position:"absolute", inset:"-20%", background:hi, clipPath:word % 2 ? "polygon(0 0,62% 0,38% 100%,0 100%)" : "polygon(38% 0,100% 0,100% 100%,62% 100%)", opacity:0.3, animation:"stWipe .12s ease-out both" }} />
       <div key={`w${word}`} style={{ position:"relative", fontSize:`min(30vmin, ${150 / Math.max(5, current.length)}vw)`, textShadow:`.05em .05em 0 ${hi}66`, animation:`stSway 3s ease-in-out infinite` }}><Letters text={current} anim="stSpin" /></div>
       <div style={{ position:"relative", fontSize:"3.4vmin", marginTop:"3vmin", opacity:0.75 }}>{past.join(" ")}</div>
     </div>
@@ -87,9 +87,9 @@ function Kinetic({ style, words, word, ink, hi }) {
   return (
     <div style={center}>
       {past.slice(-3).map((w, i, list) => (
-        <div key={past.length - list.length + i} style={{ fontSize:`${2.6 + i * 1.4}vmin`, opacity:0.3 + i * 0.2, transform:`translateX(${(i % 2 ? 1 : -1) * 4}vmin)`, animation:"stRise .2s ease-out both" }}>{w}</div>
+        <div key={past.length - list.length + i} style={{ fontSize:`${2.6 + i * 1.4}vmin`, opacity:0.3 + i * 0.2, transform:`translateX(${(i % 2 ? 1 : -1) * 4}vmin)`, animation:"stRise .1s ease-out both" }}>{w}</div>
       ))}
-      <div key={word} style={{ fontSize:big, textShadow:`0 0 40px ${hi}aa`, animation:"stZoom .22s cubic-bezier(.2,1.5,.4,1) both" }}><Letters text={current} /></div>
+      <div key={word} style={{ fontSize:big, textShadow:`0 0 40px ${hi}aa`, animation:"stZoom .12s cubic-bezier(.2,1.5,.4,1) both" }}><Letters text={current} /></div>
     </div>
   );
 }
@@ -112,9 +112,9 @@ function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, o
     box?.scrollTo({ top:el ? el.offsetTop - (box.clientHeight - el.offsetHeight) / 2 : 0, behavior:"smooth" });
   }, [line, lines]);
   return (
-    <div onDoubleClick={e => e.stopPropagation()} style={{ position:"absolute", inset:"12vh 10vw", display:"flex", gap:"4vw", padding:"5vmin", borderRadius:28, background:"rgba(0,0,0,.28)", border:"1px solid rgba(255,255,255,.18)", backdropFilter:"blur(30px)", boxShadow:"0 40px 90px rgba(0,0,0,.5)", color:"#fff", animation:"stCard .7s cubic-bezier(.2,1.3,.4,1) both" }}>
+    <div onDoubleClick={e => e.stopPropagation()} style={{ position:"absolute", inset:"12vh 10vw", display:"flex", gap:"4vw", padding:"5vmin", borderRadius:28, background:"rgba(0,0,0,.28)", border:"1px solid rgba(255,255,255,.18)", backdropFilter:"blur(30px)", boxShadow:"0 40px 90px rgba(0,0,0,.5)", color:"#fff", animation:"stCard .3s cubic-bezier(.2,1.3,.4,1) both" }}>
       <div style={{ width:"32%", display:"flex", flexDirection:"column", justifyContent:"center" }}>
-        {cover ? <img src={cover} alt="" style={{ width:"100%", aspectRatio:"1", objectFit:"cover", borderRadius:18, boxShadow:"0 20px 40px rgba(0,0,0,.45)", transform:playing ? "scale(1)" : "scale(.9)", transition:"transform .5s cubic-bezier(.2,1.6,.4,1)" }} />
+        {cover ? <img src={cover} alt="" style={{ width:"100%", aspectRatio:"1", objectFit:"cover", borderRadius:18, boxShadow:"0 20px 40px rgba(0,0,0,.45)", transform:playing ? "scale(1)" : "scale(.9)", transition:"transform .2s cubic-bezier(.2,1.6,.4,1)" }} />
           : <div style={{ width:"100%", aspectRatio:"1", borderRadius:18, background:"rgba(255,255,255,.1)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:"10vmin" }}>♫</div>}
         <div style={{ fontWeight:700, fontSize:"3vmin", marginTop:"2vmin", flexShrink:0, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>{title || "Sin canción"}</div>
         <div style={{ fontSize:"2.2vmin", opacity:0.6 }}>{artist}</div>
@@ -125,7 +125,7 @@ function Card({ lines, line, title, artist, cover, loading, playing, mediaRef, o
       <div ref={list} style={{ position:"relative", minHeight:0, flex:1, overflow:"hidden", maskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", WebkitMaskImage:"linear-gradient(transparent, #000 18%, #000 82%, transparent)", padding:"25vh 0" }}>
         {!lines.length && <div style={{ opacity:0.5, fontSize:"3vmin" }}>{loading ? "Buscando letra..." : "No se encontró letra"}</div>}
         {lines.map((l, i) => (
-          <p key={i} ref={i === line ? active : null} style={{ margin:"0 0 3vmin", fontWeight:800, fontSize:"4.6vmin", lineHeight:1.2, opacity:i === line ? 1 : 0.3, filter:i === line ? "none" : `blur(${Math.min(3, Math.abs(i - line) * 0.8)}px)`, transform:`scale(${i === line ? 1 : 0.92})`, transformOrigin:"left", transition:"all .45s cubic-bezier(.2,1.3,.4,1)" }}>{l.text}</p>
+          <p key={i} ref={i === line ? active : null} style={{ margin:"0 0 3vmin", fontWeight:800, fontSize:"4.6vmin", lineHeight:1.2, opacity:i === line ? 1 : 0.3, filter:i === line ? "none" : `blur(${Math.min(3, Math.abs(i - line) * 0.8)}px)`, transform:`scale(${i === line ? 1 : 0.92})`, transformOrigin:"left", transition:"all .18s cubic-bezier(.2,1.3,.4,1)" }}>{l.text}</p>
         ))}
       </div>
     </div>
@@ -141,14 +141,14 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
   useEffect(() => {
     let id;
     const tick = () => {
-      const t = (mediaRef.current?.currentTime || 0) + offset;
+      // 0.2 s de adelanto (verso y palabra): lo que tarda la vista en captar el cambio
+      const t = (mediaRef.current?.currentTime || 0) + offset + 0.2;
       let line = -1;
       for (let i = 0; i < lines.length; i++) if (t >= lines[i].time) line = i;
       let word = 0;
       if (line >= 0) {
         const starts = wordStarts(lines[line], lines[line + 1]?.time, pace);
-        // 0.1 s de adelanto: lo que tarda la animación en hacerse legible
-        for (let i = 0; i < starts.length; i++) if (t + 0.1 >= starts[i]) word = i;
+        for (let i = 0; i < starts.length; i++) if (t >= starts[i]) word = i;
       }
       setPos(p => (p.line === line && p.word === word ? p : { line, word }));
       id = requestAnimationFrame(tick);
@@ -181,10 +181,10 @@ export default function Stage({ lines, mediaRef, title, artist, cover, loading, 
     <div ref={rootRef} onDoubleClick={wallpaper ? undefined : onClose} style={{ position:"fixed", inset:0, zIndex:200, overflow:"hidden", background:dark, transition:"background 1.2s", fontFamily:"'Syne',sans-serif" }}>
       <style>{`
         @keyframes stDrift{0%{transform:translate(-12%,-8%) rotate(0) scale(1)}50%{transform:translate(14%,10%) rotate(180deg) scale(1.3)}100%{transform:translate(-12%,-8%) rotate(360deg) scale(1)}}
-        @keyframes stDrop{from{opacity:0;transform:translateY(-.7em) rotateX(-90deg);filter:blur(8px)}to{opacity:1;transform:none;filter:blur(0)}}
+        @keyframes stDrop{from{opacity:0;transform:translateY(-.4em) rotateX(-50deg)}to{opacity:1;transform:none}}
         @keyframes stSpin{from{opacity:0;transform:translateY(.6em) rotateY(110deg) scale(1.8)}to{opacity:1;transform:none}}
         @keyframes stZoom{from{opacity:0;transform:translateZ(-600px) rotateX(35deg)}to{opacity:1;transform:none}}
-        @keyframes stFly{from{opacity:0;transform:translate3d(60vw,0,300px) rotateY(-70deg)}to{transform:none}}
+        @keyframes stFly{from{opacity:0;transform:translate3d(14vw,0,120px) rotateY(-30deg)}to{transform:none}}
         @keyframes stRise{from{translate:0 2em;scale:1.8}to{translate:0 0;scale:1}}
         @keyframes stWipe{from{translate:-60% 0}to{translate:0 0}}
         @keyframes stSway{0%,100%{transform:rotateY(-18deg) rotateX(8deg)}50%{transform:rotateY(18deg) rotateX(-6deg)}}
