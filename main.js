@@ -4,7 +4,7 @@ const fs = require("fs");
 const { readMetadata } = require("./metadata");
 const wallpaper = require("./wallpaper");
 const taskbar = require("./taskbar");
-const aiProcess = require("./aiProcess");
+const whisper = require("./whisper");
 const { findCover } = require("./cover");
 
 // Sin esto, Windows puede dejar de pintar ventanas que cree tapadas (el fondo)
@@ -13,7 +13,7 @@ app.commandLine.appendSwitch("disable-features", "CalculateNativeWinOcclusion");
 app.commandLine.appendSwitch("disable-direct-composition");
 // Si el proceso de una ventana muere, se vuelve a cargar
 app.on("web-contents-created", (_, contents) =>
-  contents.on("render-process-gone", () => setTimeout(() => { if (!contents.isDestroyed() && !contents.isAiWorker) contents.reload(); }, 500)));
+  contents.on("render-process-gone", () => setTimeout(() => { if (!contents.isDestroyed()) contents.reload(); }, 500)));
 
 const AUDIO_EXTS = [".mp3",".mp4",".wav",".flac",".ogg",".aac",".m4a",".webm",".mkv",".avi",".opus"];
 
@@ -82,7 +82,7 @@ function createWindow() {
   loadPage(win);
   mainWin = win;
   // Si la ventana se cierra de verdad, no debe quedar nada sonando escondido
-  win.on("closed", () => { mainWin = null; aiProcess.stop(); wallpaper.shutdown(); taskbar.destroy(); app.quit(); });
+  win.on("closed", () => { mainWin = null; aiCancel(); wallpaper.shutdown(); taskbar.destroy(); app.quit(); });
   win.once("show", () => taskbar.setButtons(win, false, command));
   taskbar.createTray(path.join(__dirname, "icon.ico"), openApp);
   win.on("minimize", () => { if (hasPlayed && Date.now() > ignoreMinimizeUntil) toMini(); });
@@ -129,12 +129,26 @@ ipcMain.handle("open-folder-path", async (_, folderPath) => {
   return getFilesFromFolder(folderPath);
 });
 
-// Sincronía con IA, en su propio proceso
-aiProcess.setup({ load: (w) => loadPage(w, "ai"), preload: path.join(__dirname, "preload.js") });
-
-// Audio completo, para la sincronía con IA
-ipcMain.handle("read-audio", async (_, filePath) =>
-  AUDIO_EXTS.includes(path.extname(filePath).toLowerCase()) ? fs.promises.readFile(filePath) : null);
+// Sincronía con IA: programas aparte, uno a la vez
+let aiJob = null;
+const aiCancel = () => { aiJob?.abort(); aiJob = null; };
+ipcMain.on("ai-cancel", aiCancel);
+ipcMain.handle("ai-run", async (event, { path: file, lines, synced }) => {
+  aiCancel();
+  const job = aiJob = new AbortController();
+  try {
+    const result = await whisper.sync({
+      file, lines, synced, signal: job.signal,
+      bin: app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "vendor"),
+      dir: path.join(app.getPath("userData"), "ia"),
+      onStatus: (text) => { if (!job.signal.aborted && !event.sender.isDestroyed()) event.sender.send("ai-status", text); },
+    });
+    return { lines: result };
+  } catch (e) {
+    return job.signal.aborted ? { cancelled: true } : { error: String(e.message || e) };
+  }
+});
+app.on("before-quit", aiCancel);
 
 // Título, artista, álbum y carátula de un archivo
 ipcMain.handle("read-metadata", async (_, filePath) =>

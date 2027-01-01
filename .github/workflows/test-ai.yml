@@ -1,0 +1,17 @@
+name: Probar sincronia IA
+
+on:
+  push:
+    branches: [ia-whisper]
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run electron:build
+      - run: node test-ai.js
