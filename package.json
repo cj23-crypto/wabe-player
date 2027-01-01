@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:5173 && electron .\"",
-    "electron:build": "vite build && electron-builder --win --publish never"
+    "electron:build": "node fetch-ai.js && vite build && electron-builder --win --publish never"
   },
   "dependencies": {
     "react": "^18.2.0",
@@ -18,6 +18,7 @@
     "concurrently": "^8.0.0",
     "electron": "^28.0.0",
     "electron-builder": "^24.0.0",
+    "ffmpeg-static": "^5.2.0",
     "vite": "^5.0.0",
     "wait-on": "^7.0.0"
   },
@@ -47,13 +48,18 @@
   "wallpaper.js",
   "taskbar.js",
   "cover.js",
-  "aiProcess.js",
+  "whisper.js",
+  "align.js",
   "icon.ico"
 ],
 "extraResources": [
   {
     "from": "dist",
     "to": "dist"
+  },
+  {
+    "from": "vendor",
+    "to": "bin"
   }
 ]
   }

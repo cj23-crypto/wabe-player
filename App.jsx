@@ -323,7 +323,7 @@ export default function App() {
   const [resync, setResync]       = useState(0);
   const [mini, setMini]           = useState(false);
   const [versions, setVersions]   = useState({ list:[], at:0 });
-  const [aiOn, setAiOn]           = useState(() => localStorage.getItem("wave_ai_on2") === "1");
+  const [aiOn, setAiOn]           = useState(() => localStorage.getItem("wave_ai_on3") === "1");
   const [ai, setAi]               = useState({ source:null, lines:null, status:"" }); // source: la letra a la que pertenece
   const resumeRef   = useRef(0);
   const sessionRef  = useRef(load("wave_session"));
@@ -505,7 +505,7 @@ export default function App() {
     return () => { cancelled = true; off(); window.electronAPI.aiCancel(); };
   }, [aiOn, lyrics]);
   const toggleAi = () => {
-    localStorage.setItem("wave_ai_on2", aiOn ? "0" : "1");
+    localStorage.setItem("wave_ai_on3", aiOn ? "0" : "1");
     setAi({ source:null, lines:null, status:"" });
     setAiOn(!aiOn);
   };
